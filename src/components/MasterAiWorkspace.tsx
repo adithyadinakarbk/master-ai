@@ -1,0 +1,889 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowUpRight,
+  BarChart3,
+  Bell,
+  Bot,
+  GraduationCap,
+  LayoutDashboard,
+  Library,
+  Loader2,
+  Menu,
+  Moon,
+  Search,
+  Settings,
+  Sun,
+  Target,
+  User,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { ACADEMIC_BANDS } from "@/lib/academicLadder";
+import { selectBestMaleVoice } from "@/lib/maleVoice";
+import { TUTOR_PREFS_EVENT, readTutorPrefs, writeTutorPrefs } from "@/lib/tutorPrefs";
+import { AboutTeamView } from "./AboutTeamView";
+import { DashboardView, type ExamGoalSummary, type TemplateSummary } from "./DashboardView";
+import { ExamView } from "./ExamView";
+import { MasteryView } from "./MasteryView";
+import { ProblemSolverView } from "./ProblemSolverView";
+import { RevisionView } from "./RevisionView";
+import { TutorView } from "./TutorView";
+import {
+  AssessmentsView,
+  MyLearningView,
+  MyLibraryView,
+  MyProgressView,
+  ProfileSettingsView,
+  StudyPlannerView,
+} from "./WorkspaceViews";
+import type {
+  AcademicLevelId,
+  LearningJourney,
+  MockExamAttempt,
+  ProviderAvailability,
+  StudyTask,
+  SubjectKey,
+  TopicNode,
+} from "@/lib/types";
+
+type ActiveTab =
+  | "dashboard"
+  | "mastery"
+  | "exams"
+  | "my-learning"
+  | "tutor"
+  | "assessments"
+  | "planner"
+  | "revision"
+  | "progress"
+  | "library"
+  | "about"
+  | "settings"
+  | "solver";
+
+interface HealthPayload {
+  status: string;
+  aiMode: {
+    provider: "gemini" | "adaptive-local";
+    geminiConfigured: boolean;
+    model?: string;
+    label: string;
+    providers?: ProviderAvailability[];
+  };
+}
+
+interface JourneysPayload {
+  learnerName: string;
+  streakDays: number;
+  dailyGoalMinutes: number;
+  minutesStudiedToday: number;
+  studyTasks: StudyTask[];
+  journeys: LearningJourney[];
+}
+
+interface ExamsPayload {
+  exams: ExamGoalSummary[];
+  attempts: MockExamAttempt[];
+}
+
+const NAV_ITEMS: Array<{
+  id: Exclude<ActiveTab, "solver">;
+  label: string;
+  shortLabel: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "dashboard", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard },
+  { id: "mastery", label: "AI Mastery", shortLabel: "Mastery", icon: Target },
+  { id: "exams", label: "Exam Prep", shortLabel: "Exams", icon: GraduationCap },
+  { id: "tutor", label: "AI Tutor", shortLabel: "AI Tutor", icon: Bot },
+  { id: "library", label: "Courses (UG/PG/PhD)", shortLabel: "Courses", icon: Library },
+  { id: "about", label: "About & Team", shortLabel: "About", icon: Users },
+  { id: "settings", label: "Settings", shortLabel: "Settings", icon: Settings },
+];
+
+const EXTRA_PAGE_TITLES: Partial<Record<ActiveTab, string>> = {
+  "my-learning": "My Learning",
+  assessments: "Assessments",
+  planner: "Study Planner",
+  revision: "Revision Centre",
+  progress: "My Progress",
+  solver: "Universal Problem Solver",
+};
+
+export function MasterAiWorkspace() {
+  const [dark, setDark] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [tab, setTab] = useState<ActiveTab>("dashboard");
+  const [loading, setLoading] = useState(true);
+
+  const [health, setHealth] = useState<HealthPayload | null>(null);
+  const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [journeysData, setJourneysData] = useState<JourneysPayload | null>(null);
+  const [examsData, setExamsData] = useState<ExamsPayload>({ exams: [], attempts: [] });
+
+  const [selectedJourneyId, setSelectedJourneyId] = useState<string>("");
+  const [tutorTopicId, setTutorTopicId] = useState<string | undefined>(undefined);
+  const [solverSeed, setSolverSeed] = useState<
+    | { level: AcademicLevelId; domain: string; problem: string; nonce: number }
+    | undefined
+  >(undefined);
+  const [examRefreshToken, setExamRefreshToken] = useState(0);
+
+  // Top bar interactive menus (Search, Notifications, Profile)
+  const [searchQuery, setSearchQuery] = useState("");
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [alwaysOnVoice, setAlwaysOnVoice] = useState(true);
+
+  useEffect(() => {
+    const syncVoiceState = () => {
+      const p = readTutorPrefs();
+      setAlwaysOnVoice(p.autoSpeak);
+    };
+    syncVoiceState();
+    window.addEventListener(TUTOR_PREFS_EVENT, syncVoiceState);
+    return () => window.removeEventListener(TUTOR_PREFS_EVENT, syncVoiceState);
+  }, []);
+
+  function toggleGlobalMaleVoice() {
+    const next = !alwaysOnVoice;
+    setAlwaysOnVoice(next);
+    writeTutorPrefs({
+      autoSpeak: next,
+      handsFree: next,
+      masterVoiceId: "Charon",
+      speechRate: 0.97,
+    });
+    if (next && typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        const synth = window.speechSynthesis;
+        if (synth.speaking || synth.pending) synth.cancel();
+        const picked = selectBestMaleVoice(synth.getVoices(), undefined, 0.97);
+        const u = new SpeechSynthesisUtterance(
+          "MASTER AI friendly mature male voice is active."
+        );
+        if (picked.voice) u.voice = picked.voice;
+        u.lang = "en-IN";
+        u.pitch = picked.pitch;
+        u.rate = picked.rate;
+        synth.speak(u);
+      } catch {
+        // ignore speech synthesis restrictions
+      }
+    }
+  }
+
+  // Sync CSS data-theme attribute cleanly
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    }
+  }, [dark]);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [hRes, tRes, jRes, eRes] = await Promise.all([
+        fetch("/api/v1/health"),
+        fetch("/api/v1/templates"),
+        fetch("/api/v1/journeys"),
+        fetch("/api/v1/exams"),
+      ]);
+      const hJson = (await hRes.json()) as HealthPayload;
+      const tJson = (await tRes.json()) as { templates: TemplateSummary[] };
+      const jJson = (await jRes.json()) as JourneysPayload;
+      const eJson = (await eRes.json()) as ExamsPayload;
+
+      setHealth(hJson);
+      setTemplates(tJson.templates || []);
+      setJourneysData(jJson);
+      setExamsData({
+        exams: eJson.exams || [],
+        attempts: eJson.attempts || [],
+      });
+      setSelectedJourneyId((prev) =>
+        prev && jJson.journeys.some((j) => j.id === prev)
+          ? prev
+          : jJson.journeys[0]?.id || ""
+      );
+      setExamRefreshToken((n) => n + 1);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  async function handleStartTemplate(templateKey: SubjectKey) {
+    const res = await fetch("/api/v1/journeys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ templateKey, learnerLevel: "beginner" }),
+    });
+    if (res.ok) {
+      const created = (await res.json()) as LearningJourney;
+      await loadAll();
+      setSelectedJourneyId(created.id);
+      setTab("mastery");
+    }
+  }
+
+  async function handleCreateCustomJourney(
+    subject: string,
+    learnerLevel: "beginner" | "intermediate" | "advanced",
+    goal: string
+  ) {
+    const res = await fetch("/api/v1/journeys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subject, learnerLevel, goal }),
+    });
+    if (res.ok) {
+      const created = (await res.json()) as LearningJourney;
+      await loadAll();
+      setSelectedJourneyId(created.id);
+      setTab("mastery");
+    }
+  }
+
+  async function handleToggleTask(taskId: string) {
+    const res = await fetch("/api/v1/tasks", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ taskId }),
+    });
+    if (res.ok) {
+      await loadAll();
+    }
+  }
+
+  function handleAskTutor(topic: TopicNode) {
+    setTutorTopicId(topic.id);
+    setTab("tutor");
+  }
+
+  function handleJumpToMastery(subjectKey: string) {
+    const match = journeysData?.journeys.find((j) => j.templateKey === subjectKey);
+    if (match) {
+      setSelectedJourneyId(match.id);
+    }
+    setTab("mastery");
+  }
+
+  function navigateTo(nextTab: ActiveTab) {
+    setTab(nextTab);
+    setMobileNavOpen(false);
+    setNotificationsOpen(false);
+    setProfileMenuOpen(false);
+  }
+
+  // Real Global Search index across Journeys/Topics & Class 6–Ph.D Subjects
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || !journeysData) return [];
+
+    const hits: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      onSelect: () => void;
+    }> = [];
+
+    for (const j of journeysData.journeys) {
+      for (const t of j.topics) {
+        if (
+          t.title.toLowerCase().includes(q) ||
+          j.subject.toLowerCase().includes(q) ||
+          t.summary.toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `topic-${j.id}-${t.id}`,
+            title: t.title,
+            subtitle: `${j.subject} • AI Mastery Topic`,
+            onSelect: () => {
+              setSelectedJourneyId(j.id);
+              setSearchQuery("");
+              navigateTo("mastery");
+            },
+          });
+        }
+        if (hits.length >= 6) break;
+      }
+      if (hits.length >= 6) break;
+    }
+
+    for (const band of ACADEMIC_BANDS) {
+      for (const sub of band.subjects) {
+        if (
+          sub.name.toLowerCase().includes(q) ||
+          sub.concepts.some((c) => c.toLowerCase().includes(q))
+        ) {
+          hits.push({
+            id: `band-${band.id}-${sub.id}`,
+            title: sub.name,
+            subtitle: `${band.shortLabel} • Open in Problem Solver`,
+            onSelect: () => {
+              setSolverSeed({
+                level: band.id,
+                domain: sub.domain,
+                problem: sub.sampleProblem,
+                nonce: Date.now(),
+              });
+              setSearchQuery("");
+              navigateTo("solver");
+            },
+          });
+        }
+        if (hits.length >= 8) break;
+      }
+      if (hits.length >= 8) break;
+    }
+
+    return hits.slice(0, 8);
+  }, [journeysData, searchQuery]);
+
+  // Real Notifications computed from backend state (pending tasks + weak topics)
+  const notifications = useMemo(() => {
+    if (!journeysData) return [];
+    const items: Array<{ id: string; text: string; action: () => void }> = [];
+
+    const pendingTasks = journeysData.studyTasks.filter((t) => !t.completed);
+    if (pendingTasks.length > 0) {
+      items.push({
+        id: "tasks-pending",
+        text: `${pendingTasks.length} study task(s) scheduled in your Study Planner today`,
+        action: () => navigateTo("planner"),
+      });
+    }
+
+    for (const j of journeysData.journeys) {
+      for (const t of j.topics) {
+        const rec = j.mastery[t.id];
+        if (rec?.status === "needs_revision" || (rec?.attempts > 0 && rec.lastScore < 70)) {
+          items.push({
+            id: `weak-${j.id}-${t.id}`,
+            text: `Revision suggested: ${t.title} (${rec.lastScore}%)`,
+            action: () => {
+              setSelectedJourneyId(j.id);
+              navigateTo("mastery");
+            },
+          });
+        }
+      }
+    }
+
+    return items.slice(0, 6);
+  }, [journeysData]);
+
+  const activePageTitle =
+    EXTRA_PAGE_TITLES[tab] ||
+    NAV_ITEMS.find((i) => i.id === tab)?.label ||
+    "Dashboard";
+
+  const totalCatalogCourses = useMemo(
+    () => ACADEMIC_BANDS.reduce((sum, b) => sum + b.subjects.length, 0),
+    []
+  );
+
+  return (
+    <div
+      className="relative flex min-h-screen w-full max-w-full flex-col overflow-x-hidden transition-colors"
+      style={{
+        color: "var(--text-primary)",
+      }}
+    >
+      {/* Subtle Illuminated Ambient Light Orbs for Crystal Glass Refraction */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      >
+        <div className="absolute -left-28 -top-24 h-[440px] w-[440px] rounded-full bg-[#56E2C5]/10 blur-[110px]" />
+        <div className="absolute -right-24 top-1/3 h-[420px] w-[420px] rounded-full bg-[#2563EB]/12 blur-[120px]" />
+        <div className="absolute left-1/3 -bottom-28 h-[380px] w-[380px] rounded-full bg-[#56E2C5]/8 blur-[110px]" />
+      </div>
+
+      {/* Subtle Illuminated Screen Edge & 4-Corner Optical Lighting */}
+      <div aria-hidden="true" className="master-edge-lighting-frame" />
+
+      {/* Mobile Glass Drawer Overlay */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="master-glass-readable relative z-10 flex h-full w-72 flex-col justify-between overflow-y-auto rounded-none border-r border-white/10 p-5">
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <div className="master-logo-glass inline-flex items-center rounded-xl px-3 py-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/master-ai-logo.png"
+                    alt="MASTER AI"
+                    className="h-4 w-auto object-contain"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="rounded-md p-1.5 hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#56E2C5]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search subjects & notes..."
+                  aria-label="Mobile curriculum search"
+                  className="master-input w-full rounded-lg pl-9 pr-3 py-2 text-xs"
+                />
+                {searchResults.length > 0 && (
+                  <div className="master-card mt-1.5 rounded-lg p-1.5 space-y-1">
+                    {searchResults.slice(0, 4).map((hit) => (
+                      <button
+                        key={hit.id}
+                        type="button"
+                        onClick={hit.onSelect}
+                        className="flex w-full flex-col rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-white/10"
+                      >
+                        <span className="font-semibold">{hit.title}</span>
+                        <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                          {hit.subtitle}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <nav className="space-y-1" aria-label="Mobile Navigation">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigateTo(item.id)}
+                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-medium transition ${
+                        active
+                          ? "border border-[#56E2C5]/40 bg-[#56E2C5]/12 text-[#56E2C5]"
+                          : "hover:bg-white/5"
+                      }`}
+                      style={active ? undefined : { color: "var(--text-secondary)" }}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="border-t border-white/10 pt-4 font-mono text-[10px] space-y-1.5 text-[#75818B]">
+              <div className="flex items-center justify-between">
+                <span>STATUS</span>
+                <span className="text-[#56E2C5]">WAF + 3-AI LIVE</span>
+              </div>
+              {health && (
+                <div className="truncate" title={health.aiMode.label}>
+                  {health.aiMode.label}
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Template Architectural Top Bar */}
+      <header className="master-glass-header sticky top-0 z-30">
+        <div className="mx-auto flex h-16 sm:h-20 max-w-[1380px] items-center justify-between gap-2 px-3 sm:px-8">
+          {/* Left: Brand Mark */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="shrink-0 rounded-md border border-white/15 p-1.5 lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo("dashboard")}
+              aria-label={`MASTER AI Home — ${activePageTitle}`}
+              className="master-logo-glass inline-flex items-center rounded-lg sm:rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 transition hover:border-[#56E2C5]/60 shrink-0"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/master-ai-logo.png"
+                alt="MASTER AI"
+                className="h-[10px] sm:h-4 lg:h-[18px] w-auto object-contain"
+              />
+            </button>
+          </div>
+
+          {/* Center: Clean Horizontal Template Navigation */}
+          <nav
+            className="hidden lg:flex items-center gap-6"
+            aria-label="Primary Navigation"
+          >
+            {NAV_ITEMS.map((item) => {
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTo(item.id)}
+                  className={`relative py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? "text-[#56E2C5] border-b border-[#56E2C5]"
+                      : "hover:text-[#F5F7FA]"
+                  }`}
+                  style={active ? undefined : { color: "var(--text-secondary)" }}
+                >
+                  {item.shortLabel}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: Search, Female Voice Toggle, Alerts, Profile, Theme, CTA */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="relative hidden xl:block w-48">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#56E2C5]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search subjects..."
+                aria-label="Global curriculum search"
+                className="master-input w-full rounded-md pl-8 pr-2.5 py-1.5 text-[11px]"
+              />
+              {searchResults.length > 0 && (
+                <div className="master-card absolute left-0 right-0 mt-1.5 w-64 rounded-lg p-1.5 shadow-xl z-40">
+                  {searchResults.map((hit) => (
+                    <button
+                      key={hit.id}
+                      type="button"
+                      onClick={hit.onSelect}
+                      className="flex w-full flex-col rounded-md px-3 py-2 text-left text-xs hover:bg-[#56E2C5]/15"
+                    >
+                      <span className="font-semibold">{hit.title}</span>
+                      <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                        {hit.subtitle}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleGlobalMaleVoice}
+              title="Always-On Friendly Mature Male Website Voice"
+              className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1.5 font-mono text-[10px] font-medium transition ${
+                alwaysOnVoice
+                  ? "border-[#56E2C5]/45 bg-[#56E2C5]/10 text-[#56E2C5]"
+                  : "border-white/15 bg-white/5 text-[#89949E]"
+              }`}
+            >
+              {alwaysOnVoice ? (
+                <Volume2 className="h-3 w-3" />
+              ) : (
+                <VolumeX className="h-3 w-3" />
+              )}
+              <span className="hidden sm:inline">
+                {alwaysOnVoice ? "Voice ON (Male)" : "Voice Muted"}
+              </span>
+            </button>
+
+            {/* Notifications Button */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotificationsOpen((v) => !v);
+                  setProfileMenuOpen(false);
+                }}
+                aria-label="Learning notifications"
+                className="master-card-elevated relative rounded-sm p-1.5"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                {notifications.length > 0 && (
+                  <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#56E2C5]" />
+                )}
+              </button>
+              {notificationsOpen && (
+                <div className="master-card absolute right-0 mt-2 w-72 rounded-lg p-3 shadow-xl z-40 space-y-2">
+                  <div className="text-xs font-bold">Study Alerts</div>
+                  {notifications.length === 0 ? (
+                    <div className="text-xs" style={{ color: "var(--text-muted)" }}>
+                      All caught up on your study plan and assessments.
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={n.action}
+                        className="master-card-elevated w-full rounded-md p-2.5 text-left text-[11px] hover:border-[#56E2C5]/50"
+                      >
+                        {n.text}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Profile Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileMenuOpen((v) => !v);
+                  setNotificationsOpen(false);
+                }}
+                aria-label="Learner profile menu"
+                className="master-card-elevated inline-flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[11px] font-medium"
+              >
+                <User className="h-3.5 w-3.5 text-[#56E2C5]" />
+                <span className="hidden 2xl:inline max-w-[90px] truncate">
+                  {journeysData?.learnerName || "Learner"}
+                </span>
+              </button>
+              {profileMenuOpen && (
+                <div className="master-card absolute right-0 mt-2 w-48 rounded-lg p-1.5 shadow-xl z-40">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo("progress")}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs hover:bg-[#56E2C5]/15"
+                  >
+                    <BarChart3 className="h-3.5 w-3.5" />
+                    My Progress
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo("settings")}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs hover:bg-[#56E2C5]/15"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    Profile &amp; Settings
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Theme Switcher */}
+            <button
+              type="button"
+              onClick={() => setDark((d) => !d)}
+              aria-label="Toggle color theme"
+              className="master-card-elevated rounded-sm p-1.5"
+            >
+              {dark ? (
+                <Sun className="h-3.5 w-3.5 text-amber-400" />
+              ) : (
+                <Moon className="h-3.5 w-3.5 text-[#0f766e]" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTo("mastery")}
+              className="hidden sm:inline-flex items-center gap-1.5 pl-1 text-xs font-medium transition hover:text-[#56E2C5]"
+            >
+              <span>Start Learning</span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#56E2C5]" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Workspace Canvas */}
+      <main className="relative z-10 mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-8 min-w-0">
+          {loading || !journeysData ? (
+            <div className="flex flex-col items-center justify-center py-28 gap-3">
+              <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
+              <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                Loading MASTER AI workspace &amp; verified curricula...
+              </p>
+            </div>
+          ) : (
+            <div key={tab} className="master-fade-in">
+              {tab === "dashboard" && (
+                <DashboardView
+                  learnerName={journeysData.learnerName}
+                  templates={templates}
+                  journeys={journeysData.journeys}
+                  exams={examsData.exams}
+                  examAttempts={examsData.attempts}
+                  studyTasks={journeysData.studyTasks}
+                  streakDays={journeysData.streakDays}
+                  dailyGoalMinutes={journeysData.dailyGoalMinutes}
+                  minutesStudiedToday={journeysData.minutesStudiedToday}
+                  dark={dark}
+                  onStartLearning={(jId) => {
+                    if (jId) setSelectedJourneyId(jId);
+                    navigateTo("mastery");
+                  }}
+                  onSelectJourney={(id) => {
+                    setSelectedJourneyId(id);
+                    navigateTo("mastery");
+                  }}
+                  onStartTemplate={handleStartTemplate}
+                  onCreateCustomJourney={handleCreateCustomJourney}
+                  onToggleTask={handleToggleTask}
+                  onOpenExams={() => navigateTo("exams")}
+                  onOpenTutor={() => navigateTo("tutor")}
+                  onSolveProblem={(level, domain, problem) => {
+                    setSolverSeed({ level, domain, problem, nonce: Date.now() });
+                    navigateTo("solver");
+                  }}
+                  onAskTutor={handleAskTutor}
+                />
+              )}
+
+              {tab === "solver" && (
+                <ProblemSolverView
+                  dark={dark}
+                  geminiConfigured={Boolean(health?.aiMode.geminiConfigured)}
+                  providers={health?.aiMode.providers || []}
+                  initialRequest={solverSeed}
+                />
+              )}
+
+              {tab === "mastery" && (
+                <MasteryView
+                  journeys={journeysData.journeys}
+                  selectedJourneyId={selectedJourneyId}
+                  dark={dark}
+                  onSelectJourney={setSelectedJourneyId}
+                  onCreateJourney={handleCreateCustomJourney}
+                  onJourneyUpdated={loadAll}
+                  onAskTutor={handleAskTutor}
+                />
+              )}
+
+              {tab === "exams" && (
+                <ExamView
+                  journeys={journeysData.journeys}
+                  dark={dark}
+                  refreshToken={examRefreshToken}
+                  onJumpToMastery={handleJumpToMastery}
+                />
+              )}
+
+              {tab === "my-learning" && (
+                <MyLearningView
+                  journeys={journeysData.journeys}
+                  templates={templates}
+                  onSelectJourney={(id) => {
+                    setSelectedJourneyId(id);
+                    navigateTo("mastery");
+                  }}
+                  onStartTemplate={handleStartTemplate}
+                  onOpenSolver={() => navigateTo("solver")}
+                />
+              )}
+
+              {tab === "tutor" && (
+                <TutorView
+                  journeys={journeysData.journeys}
+                  selectedJourneyId={selectedJourneyId}
+                  initialTopicId={tutorTopicId}
+                  geminiConfigured={Boolean(health?.aiMode.geminiConfigured)}
+                  geminiModel={health?.aiMode.model}
+                  providers={health?.aiMode.providers || []}
+                  dark={dark}
+                  onOpenSettings={() => navigateTo("settings")}
+                />
+              )}
+
+              {tab === "assessments" && (
+                <AssessmentsView
+                  journeys={journeysData.journeys}
+                  onJourneyUpdated={loadAll}
+                  onOpenMastery={(id) => {
+                    setSelectedJourneyId(id);
+                    navigateTo("mastery");
+                  }}
+                />
+              )}
+
+              {tab === "planner" && (
+                <StudyPlannerView
+                  studyTasks={journeysData.studyTasks}
+                  dailyGoalMinutes={journeysData.dailyGoalMinutes}
+                  minutesStudiedToday={journeysData.minutesStudiedToday}
+                  journeys={journeysData.journeys}
+                  onToggleTask={handleToggleTask}
+                  onOpenTopicInMastery={(id) => {
+                    setSelectedJourneyId(id);
+                    navigateTo("mastery");
+                  }}
+                />
+              )}
+
+              {tab === "revision" && (
+                <RevisionView journeys={journeysData.journeys} dark={dark} />
+              )}
+
+              {tab === "progress" && (
+                <MyProgressView
+                  journeys={journeysData.journeys}
+                  examAttempts={examsData.attempts}
+                  streakDays={journeysData.streakDays}
+                />
+              )}
+
+              {tab === "library" && (
+                <MyLibraryView
+                  onStartTemplate={handleStartTemplate}
+                  onCreateCustomJourney={handleCreateCustomJourney}
+                  onSolveProblem={(level, domain, problem) => {
+                    setSolverSeed({ level, domain, problem, nonce: Date.now() });
+                    navigateTo("solver");
+                  }}
+                />
+              )}
+
+              {tab === "about" && (
+                <AboutTeamView
+                  totalCoursesCount={totalCatalogCourses}
+                  onOpenLibrary={() => navigateTo("library")}
+                  onOpenTutor={() => navigateTo("tutor")}
+                />
+              )}
+
+              {tab === "settings" && (
+                <ProfileSettingsView
+                  learnerName={journeysData.learnerName}
+                  dailyGoalMinutes={journeysData.dailyGoalMinutes}
+                  dark={dark}
+                  geminiConfigured={Boolean(health?.aiMode.geminiConfigured)}
+                  geminiModel={health?.aiMode.model}
+                  providers={health?.aiMode.providers || []}
+                  onToggleTheme={() => setDark((d) => !d)}
+                  onProfileSaved={loadAll}
+                />
+              )}
+            </div>
+          )}
+        </main>
+    </div>
+  );
+}

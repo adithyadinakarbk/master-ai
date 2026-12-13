@@ -1,0 +1,312 @@
+import type { SubjectTemplate } from "../types.ts";
+
+export const ENGINEERING_GRAPHICS_TEMPLATE: SubjectTemplate = {
+  key: "engineering-graphics",
+  title: "Engineering Graphics & CAD",
+  subtitle: "BIS Conventions, Projections of Points/Lines/Planes/Solids, Sections & Isometric Projection",
+  badge: "MEF103B • 5 Topics",
+  accentColor: "sky",
+  iconName: "Compass",
+  defaultGoal: "Master First-Angle Orthographic Projections, Surface Developments, Isometric Scale, and AutoCAD 2D drafting conventions.",
+  recommendedExamId: "exam-eg-core",
+  chapters: [
+    {
+      id: "eg-ch-1",
+      title: "Conventions & 1D/2D Projections",
+      description: "BIS drawing standards, reference planes (HP, VP, RPP, LPP), points, and straight lines.",
+      order: 1,
+    },
+    {
+      id: "eg-ch-2",
+      title: "Planes & Regular Solids",
+      description: "Change-of-position method for laminae, prisms, pyramids, cylinders, and cones.",
+      order: 2,
+    },
+    {
+      id: "eg-ch-3",
+      title: "Sections, Development & Isometric",
+      description: "Sectional true shapes, lateral surface developments, and isometric projections using isometric scale.",
+      order: 3,
+    },
+  ],
+  topics: [
+    {
+      id: "eg-bis",
+      chapterId: "eg-ch-1",
+      title: "BIS Conventions, Reference Planes & CAD Basics",
+      summary: "First-angle vs third-angle projection, HP/VP/RPP/LPP quadrants, line conventions, and AutoCAD commands.",
+      estimatedMinutes: 25,
+      prerequisites: [],
+      objectives: [
+        "Identify HP, VP, and Profile Planes (RPP/LPP) along with XY reference line conventions.",
+        "Apply First-Angle Projection conventions (BIS SP:46) where the object sits in the first quadrant.",
+        "Use core AutoCAD commands (Line, Polygon, Rectangle, Copy, Move, Rotate, Align, Array, Hatching).",
+      ],
+      examTags: ["MEF103B Unit 1", "BIS SP:46", "AutoCAD 2D"],
+      lesson: {
+        intuition:
+          "Engineering graphics is the universal language of engineers: instead of ambiguous sketches, mutually perpendicular Horizontal Plane (HP) and Vertical Plane (VP) project exact 2D views onto a flat sheet.",
+        coreConcepts: [
+          "Reference Planes: HP is horizontal and VP is vertical, intersecting at the XY reference line; RPP/LPP give side views.",
+          "First-Angle Projection (BIS standard): Object placed in 1st quadrant -> Front View (FV) is above XY on VP, Top View (TV) is rotated 90 deg CW below XY on HP.",
+          "CAD Tool Conventions: Commands like Polygon, Trim, Offset, Move, Rotate, Align, Array, and Dimensioning maintain exact geometric associativity.",
+        ],
+        workedExample: {
+          problem: "Point P lies 25 mm above HP and 35 mm in front of VP. Locate its projections in First-Angle Projection.",
+          steps: [
+            "Since P is above HP and in front of VP, it lies in the First Quadrant.",
+            "Front View p' lies 25 mm above the XY line.",
+            "Rotate HP 90 deg clockwise: Top View p lies 35 mm below the XY line on the same projector.",
+          ],
+          answer: "p' is 25 mm above XY; p is 35 mm below XY on a vertical projector.",
+        },
+        realWorldLink: "Used directly in CNC machining prints, PCB mechanical outlines, and associative 3D CAD assembly drawings.",
+        commonMistake: "Swapping Third-Angle (TV above XY) and First-Angle (FV above XY) view placement on BIS sheets.",
+        checkQuestion: "Why is HP always rotated 90 degrees clockwise after projecting?",
+      },
+      questions: [
+        {
+          id: "eg-bis-q1",
+          topicId: "eg-bis",
+          tier: "foundation",
+          source: "official-syllabus",
+          prompt: "In BIS First-Angle Projection, where does the Front View (FV) appear relative to the XY line for an object in the 1st quadrant?",
+          options: ["Above XY line", "Below XY line", "On Left Profile Plane only", "Inside XY at 45 degrees"],
+          correctIndex: 0,
+          hint: "Front View is projected onto the Vertical Plane above HP.",
+          explanation: "In First-Angle Projection (1st quadrant), Front View projects onto VP above XY and Top View rotates down below XY.",
+          misconceptionNote: "Do not confuse BIS First-Angle layout with ANSI Third-Angle layout.",
+        },
+        {
+          id: "eg-bis-q2",
+          topicId: "eg-bis",
+          tier: "application",
+          source: "official-syllabus",
+          prompt: "Which line convention represents hidden internal edges in orthographic drawings?",
+          options: ["Continuous thick line", "Dashed medium line", "Chain thin double-dashed line", "Freehand zig-zag line"],
+          correctIndex: 1,
+          hint: "Hidden features behind visible surfaces need broken dashes.",
+          explanation: "BIS conventions specify uniformly spaced short dashes for hidden edges and invisible contours.",
+          misconceptionNote: "Centerlines use alternating long-and-short chain thin lines, not uniform hidden dashes.",
+        },
+      ],
+      flashcards: [
+        { id: "fc-eg-1", topicId: "eg-bis", front: "1st Quadrant Position (HP/VP)", back: "Above HP, In front of VP -> p' above XY, p below XY.", tag: "Orthographic" },
+        { id: "fc-eg-2", topicId: "eg-bis", front: "Standard View Scale Conventions", back: "1:1 full size, 1:2 reduction, 2:1 enlargement under BIS SP:46.", tag: "BIS Standards" },
+      ],
+    },
+    {
+      id: "eg-points-lines",
+      chapterId: "eg-ch-1",
+      title: "Projections of Points & Straight Lines",
+      summary: "Four-quadrant point notation and straight lines inclined to HP and VP (true vs apparent length).",
+      estimatedMinutes: 30,
+      prerequisites: ["eg-bis"],
+      objectives: [
+        "Project points across all four quadrants using lowercase and primed notation (p / p').",
+        "Distinguish true length (TL) and true inclinations (theta with HP, phi with VP) from apparent views (alpha, beta).",
+        "Construct FV and TV of lines inclined to both HP and VP by locus and arc rotation.",
+      ],
+      examTags: ["MEF103B Lecture 2-3", "Projection of Lines"],
+      lesson: {
+        intuition:
+          "Whenever a straight line tilts away from a projection plane, its shadow on that plane foreshortens—so apparent length is shorter than True Length unless the line is parallel to that plane.",
+        coreConcepts: [
+          "Line parallel to both HP and VP: Both FV and TV are parallel to XY and both display True Length (TL).",
+          "Line inclined at theta to HP and parallel to VP: FV shows TL at true inclination theta; TV is horizontal (foreshortened TL*cos(theta)).",
+          "Line inclined to both HP and VP: True inclinations (theta, phi) generate loci of ends; apparent angles (alpha > theta, beta > phi) give final FV and TV.",
+        ],
+        workedExample: {
+          problem: "A vertical line AB of 50 mm length stands perpendicular to HP and parallel to VP, with A on HP.",
+          steps: [
+            "Front View a'b' stands perpendicular to XY above a' (on XY), showing full 50 mm True Length.",
+            "Top View compresses both ends A and B onto a single point b(a) below XY.",
+          ],
+          answer: "FV = vertical segment of 50 mm on XY; TV = single point b(a).",
+        },
+        realWorldLink: "Used to determine true lengths and mounting angles of structural braces and piping runs from 2D blueprints.",
+        commonMistake: "Measuring true inclination directly from the foreshortened view when a line is inclined to both HP and VP.",
+        checkQuestion: "Why is apparent inclination alpha always greater than or equal to true inclination theta?",
+      },
+      questions: [
+        {
+          id: "eg-pl-q1",
+          topicId: "eg-points-lines",
+          tier: "foundation",
+          source: "official-syllabus",
+          prompt: "If a straight line is perpendicular to HP and parallel to VP, what does its Top View look like?",
+          options: ["A vertical segment", "A single point", "An inclined line of true length", "A horizontal line parallel to XY"],
+          correctIndex: 1,
+          hint: "Look straight down along the axis of the vertical line.",
+          explanation: "Looking perpendicular to HP aligns top and bottom endpoints onto one point a(b) in Top View.",
+          misconceptionNote: "Only the Front View shows True Length when perpendicular to HP.",
+        },
+      ],
+      flashcards: [
+        { id: "fc-eg-3", topicId: "eg-points-lines", front: "Line parallel to VP & inclined theta to HP", back: "FV shows TL & theta; TV is parallel to XY and foreshortened.", tag: "Lines" },
+        { id: "fc-eg-4", topicId: "eg-points-lines", front: "True Length Rotation Rule", back: "Rotate foreshortened FV/TV parallel to XY to recover TL on the opposite view.", tag: "Method" },
+      ],
+    },
+    {
+      id: "eg-planes",
+      chapterId: "eg-ch-2",
+      title: "Projections of Plane Surfaces",
+      summary: "Change-of-position method for triangular, square, pentagonal, hexagonal, and circular laminae.",
+      estimatedMinutes: 30,
+      prerequisites: ["eg-points-lines"],
+      objectives: [
+        "Place a regular lamina in true-shape position on HP or VP in Stage 1.",
+        "Tilt the surface inclination (theta to HP or phi to VP) in Stage 2.",
+        "Rotate the resting edge/diagonal/apparent edge in Stage 3 using apparent angles when required.",
+      ],
+      examTags: ["MEF103B Lecture 4-5", "Plane Lamina"],
+      lesson: {
+        intuition:
+          "Projecting a tilted polygon at arbitrary angles in one leap is hard, so Change of Position splits it into 3 clean stages: Flat True Shape -> Single Tilt -> Second Orientation Rotation.",
+        coreConcepts: [
+          "Resting Edge Rule: If a lamina rests on one side in HP, keep that resting side perpendicular to XY (left side) in Stage 1 Top View.",
+          "Corner Resting Rule: If resting on a corner in HP, place that corner leftmost on HP in Stage 1 so tilting lifts cleanly toward the right.",
+          "Circular Lamina: Divided into 8 or 12 equal radial sectors (1..12) so an inclined circle projects smoothly as an ellipse.",
+        ],
+        workedExample: {
+          problem: "A circular lamina of 50 mm diameter appears in Top View as an ellipse with major axis 50 mm and minor axis 30 mm. Find its surface inclination to HP.",
+          steps: [
+            "Stage 1 TV is a 50 mm circle; FV is a 50 mm line on XY.",
+            "In Stage 2, cos(theta) = minor_axis / major_axis = 30 / 50 = 0.6.",
+            "theta = arccos(0.6) ≈ 53.13 degrees.",
+          ],
+          answer: "Circular lamina is inclined at ~53.1 deg to HP.",
+        },
+        realWorldLink: "Used to lay out oblique sheet-metal brackets, solar panel tilt footprints, and elliptical inspection ports.",
+        commonMistake: "Redrawing true shape dimensions after Stage 2 instead of transferring projectors strictly parallel and perpendicular to XY.",
+        checkQuestion: "Where must the resting edge be positioned in Stage 1 before tilting a lamina with respect to HP?",
+      },
+      questions: [
+        {
+          id: "eg-plane-q1",
+          topicId: "eg-planes",
+          tier: "foundation",
+          source: "official-syllabus",
+          prompt: "In the Change of Position method, which stage displays the True Shape of a plane resting on HP?",
+          options: ["Stage 3 only", "Stage 1 Top View", "Stage 2 Front View", "Only on the Profile Plane"],
+          correctIndex: 1,
+          hint: "You begin with zero inclination to HP.",
+          explanation: "Stage 1 assumes the lamina rests completely flat on HP so Top View displays exact True Shape.",
+          misconceptionNote: "Never try to construct True Shape directly when tilted to both planes.",
+        },
+      ],
+      flashcards: [
+        { id: "fc-eg-5", topicId: "eg-planes", front: "Circular Plate Projection", back: "True shape = circle; tilted surface = ellipse with major axis = diameter.", tag: "Lamina" },
+      ],
+    },
+    {
+      id: "eg-solids",
+      chapterId: "eg-ch-2",
+      title: "Projections of Regular Solids",
+      summary: "Prisms, pyramids, cylinders, and cones with axis inclined to HP & VP plus strict visibility rules.",
+      estimatedMinutes: 35,
+      prerequisites: ["eg-planes"],
+      objectives: [
+        "Differentiate polyhedra (prisms and pyramids) from solids of revolution (cylinders and cones).",
+        "Project solids resting on HP base, base edge, corner, or slant edge/generator.",
+        "Apply outer-boundary solid-line and hidden dashed-line visibility rules accurately.",
+      ],
+      examTags: ["MEF103B Lecture 6-8", "Projection of Solids"],
+      lesson: {
+        intuition:
+          "Just like plane laminae, 3D solids are tilted in 3 stages: upright on HP -> axis inclined at theta -> axis or edge rotated to phi (or apparent beta when true axis length is given).",
+        coreConcepts: [
+          "Solids Classification: Prisms have two equal parallel bases; Pyramids taper from base edges to a single Apex (O); Cylinders/Cones use 8 or 12 generators.",
+          "Resting on Slant Edge/Generator: Tilt Stage 2 until the slant edge/generator touches XY rather than setting axis angle directly.",
+          "Visibility Rules: (1) Extreme outer contour is always continuous visible; (2) Surface/base facing the observer (top for TV, front for FV) is visible; (3) Edges passing inside an already-visible face toward a hidden vertex are dashed.",
+        ],
+        workedExample: {
+          problem: "A cone (base dia 40 mm, axis 50 mm) rests on one of its generators on HP, which appears inclined at 30 deg to VP in TV.",
+          steps: [
+            "Stage 1: Draw 40 mm circle divided into 8 sectors in TV; project 50 mm triangle in FV.",
+            "Stage 2: Tilt Stage 1 FV so the right extreme generator (o'e') lies completely on XY.",
+            "Stage 3: Note 'appears inclined at 30 deg' -> copy Stage 2 TV directly at 30 deg to XY (no beta locus construction needed!) and project up to FV.",
+          ],
+          answer: "Complete 3-stage FV and TV with visible base ellipse facing observer.",
+        },
+        realWorldLink: "Essential for 3D mechanical part visualization, hopper transitions, and multi-view manufacturing drawings.",
+        commonMistake: "Forgetting to convert true inclination phi to apparent angle beta when axis length foreshortens (whereas 'appears inclined' uses direct rotation).",
+        checkQuestion: "When do you compute apparent angle beta vs directly rotating Stage 2 TV by the stated angle?",
+      },
+      questions: [
+        {
+          id: "eg-sol-q1",
+          topicId: "eg-solids",
+          tier: "foundation",
+          source: "official-syllabus",
+          prompt: "Which rule ALWAYS holds true for visibility in orthographic solid projections?",
+          options: [
+            "The axis line is drawn dashed",
+            "The outermost boundary contour of any view is always continuous visible",
+            "Bottom base edges are always visible in Top View",
+            "Hidden edges are omitted completely",
+          ],
+          correctIndex: 1,
+          hint: "Think about the silhouette of a 3D object from outside.",
+          explanation: "Every outermost boundary edge forming the silhouette of the view cannot be blocked by anything in front of it, so it is always visible.",
+          misconceptionNote: "Hidden edges must be shown as dashed lines, never omitted.",
+        },
+      ],
+      flashcards: [
+        { id: "fc-eg-6", topicId: "eg-solids", front: "Apparent vs True Axis Inclination", back: "'Axis appears inclined at angle beta' -> rotate directly. 'Axis inclined at phi to VP' -> construct beta locus!", tag: "Solid Trick" },
+      ],
+    },
+    {
+      id: "eg-sections-iso",
+      chapterId: "eg-ch-3",
+      title: "Sections, Development & Isometric Projection",
+      summary: "Cutting planes, true shapes, lateral surface unwrapping (pi*D), and 0.8165 Isometric Scale.",
+      estimatedMinutes: 35,
+      prerequisites: ["eg-solids"],
+      objectives: [
+        "Construct sectional views (45-deg hatching) and true shapes of sectioned solids.",
+        "Develop lateral surfaces using Parallel-Line method (prisms/cylinders) and Radial-Line method (pyramids/cones, sector angle theta = 360*r/L).",
+        "Distinguish Isometric View (true dimensions) from Isometric Projection (Isometric Scale = cos 30 / cos 45 = sqrt(2/3) ≈ 0.8165).",
+      ],
+      examTags: ["MEF103B Lecture 9-12", "Development & Isometric"],
+      lesson: {
+        intuition:
+          "Sheet-metal workers need flat 2D cutouts ('Development') that fold into 3D ducts, while assembly engineers need single 3D pictorial views tilted at 30 deg ('Isometric').",
+        coreConcepts: [
+          "Parallel-Line Development: Used for prisms and cylinders; total stretch-out width = perimeter (or pi*D for cylinders).",
+          "Radial-Line Development: Used for pyramids and cones; true slant edge/generator L serves as arc radius, cone sector angle theta = 360 * (R / L) degrees.",
+          "Isometric Projection vs View: Isometric axes sit at 30 deg to horizontal (120 deg apart). True dimensions shrink by Isometric Scale sqrt(2/3) ≈ 0.8165; circles become ellipses drafted via 4-center method.",
+        ],
+        workedExample: {
+          problem: "Find the sector angle theta for developing the curved surface of a cone of base radius R = 25 mm and slant height L = 100 mm.",
+          steps: [
+            "Arc length of developed sector equals base circumference 2*pi*R.",
+            "Full circle at radius L has circumference 2*pi*L.",
+            "Sector angle theta = 360 * (R / L) = 360 * (25 / 100) = 90 degrees.",
+          ],
+          answer: "90-degree sector of radius 100 mm.",
+        },
+        realWorldLink: "Sheet-metal HVAC ductwork, conical funnels, and 3D CAD isometric assembly manuals rely directly on development and isometric scaling.",
+        commonMistake: "Using foreshortened front-view slant edge instead of True Slant Length L when swinging the radial development arc.",
+        checkQuestion: "Why is Isometric Scale equal to approximately 0.8165 (~82%) rather than 1.0?",
+      },
+      questions: [
+        {
+          id: "eg-sec-q1",
+          topicId: "eg-sections-iso",
+          tier: "application",
+          source: "official-syllabus",
+          prompt: "What is the ratio of Isometric Length to True Length on an Isometric Scale?",
+          options: ["0.500", "0.707", "0.8165 (approx)", "1.225"],
+          correctIndex: 2,
+          hint: "Divide cos(45 deg) by cos(30 deg).",
+          explanation: "Isometric projection tilts edges so their ratio to true length is cos(45)/cos(30) = sqrt(2/3) ≈ 0.8165.",
+          misconceptionNote: "Isometric View uses true lengths (1:1), whereas Isometric Projection uses the 0.8165 Isometric Scale.",
+        },
+      ],
+      flashcards: [
+        { id: "fc-eg-7", topicId: "eg-sections-iso", front: "Cone Development Angle Formula", back: "theta = 360 * (r / L) degrees, where r = base radius and L = true slant generator.", tag: "Development" },
+      ],
+    },
+  ],
+};
