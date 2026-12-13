@@ -184,12 +184,18 @@ async function callGeminiInteraction(params: {
   previousInteractionId?: string;
   apiKeyOverride?: string;
   temperature?: number;
+  timeoutMs?: number;
+  maxModels?: number;
 }): Promise<{ text: string; model: string; interactionId?: string } | null> {
   const cfg = getGeminiConfig(params.apiKeyOverride);
   if (!cfg.enabled) return null;
 
   const client = new GoogleGenAI({ apiKey: cfg.apiKey });
-  const models = Array.from(new Set([cfg.model, ...GEMINI_FALLBACK_CHAIN]));
+  const models = Array.from(new Set([cfg.model, ...GEMINI_FALLBACK_CHAIN])).slice(
+    0,
+    params.maxModels ?? 2
+  );
+  const perCallTimeout = params.timeoutMs ?? 7000;
   let lastError: unknown = null;
 
   for (let i = 0; i < models.length; i += 1) {
@@ -210,7 +216,7 @@ async function callGeminiInteraction(params: {
           },
         }),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`Timeout waiting for ${model}`)), 15000)
+          setTimeout(() => reject(new Error(`Timeout waiting for ${model}`)), perCallTimeout)
         ),
       ]);
 
@@ -225,6 +231,8 @@ async function callGeminiInteraction(params: {
       lastError = new Error(`Google Gemini (${model}) returned an empty response.`);
     } catch (err) {
       lastError = err;
+      const errMsg = err instanceof Error ? err.message : String(err || "");
+      if (/429|rate limit|quota/i.test(errMsg)) break;
     }
   }
 
@@ -243,6 +251,7 @@ async function callOpenAiCompatibleChat(params: {
   message: string;
   history: Array<{ role: "user" | "assistant"; content: string }>;
   temperature?: number;
+  timeoutMs?: number;
 }): Promise<{ text: string; model: string }> {
   const formattedHistory = params.history
     .slice(-8)
@@ -251,7 +260,7 @@ async function callOpenAiCompatibleChat(params: {
   try {
     const res = await fetch(params.endpoint, {
       method: "POST",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(params.timeoutMs ?? 7500),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${params.apiKey}`,
@@ -302,6 +311,7 @@ async function callOpenAiChat(params: {
   history: Array<{ role: "user" | "assistant"; content: string }>;
   apiKeyOverride?: string;
   temperature?: number;
+  timeoutMs?: number;
 }): Promise<{ text: string; model: string } | null> {
   const cfg = getChatGptConfig(params.apiKeyOverride);
   if (!cfg.enabled) return null;
@@ -314,12 +324,12 @@ async function callOpenAiChat(params: {
     message: params.message,
     history: params.history,
     temperature: params.temperature,
+    timeoutMs: params.timeoutMs,
   });
 }
 
 const GROQ_FALLBACK_MODELS = [
   "openai/gpt-oss-120b",
-  "qwen/qwen3.8-27b",
   "openai/gpt-oss-20b",
 ] as const;
 
@@ -329,11 +339,16 @@ async function callGroqChat(params: {
   history: Array<{ role: "user" | "assistant"; content: string }>;
   apiKeyOverride?: string;
   temperature?: number;
+  timeoutMs?: number;
+  maxModels?: number;
 }): Promise<{ text: string; model: string } | null> {
   const cfg = getGroqConfig(params.apiKeyOverride);
   if (!cfg.enabled) return null;
 
-  const candidates = Array.from(new Set([cfg.model, ...GROQ_FALLBACK_MODELS]));
+  const candidates = Array.from(new Set([cfg.model, ...GROQ_FALLBACK_MODELS])).slice(
+    0,
+    params.maxModels ?? 2
+  );
   let lastErr: unknown = null;
 
   for (const model of candidates) {
@@ -347,6 +362,7 @@ async function callGroqChat(params: {
         message: params.message,
         history: params.history,
         temperature: params.temperature,
+        timeoutMs: params.timeoutMs,
       });
     } catch (err) {
       lastErr = err;
@@ -644,6 +660,8 @@ async function runTriAiConsensus(params: {
         previousInteractionId: params.previousInteractionId,
         apiKeyOverride: params.apiKeys?.gemini,
         temperature: 0.1,
+        timeoutMs: 5500,
+        maxModels: 1,
       })
         .then((res) =>
           res
@@ -668,6 +686,8 @@ async function runTriAiConsensus(params: {
         history: params.history,
         apiKeyOverride: params.apiKeys?.groq,
         temperature: 0.1,
+        timeoutMs: 5500,
+        maxModels: 1,
       })
         .then((res) =>
           res
@@ -691,6 +711,7 @@ async function runTriAiConsensus(params: {
         history: params.history,
         apiKeyOverride: params.apiKeys?.chatgpt,
         temperature: 0.1,
+        timeoutMs: 5500,
       })
         .then((res) =>
           res
@@ -762,6 +783,8 @@ async function runTriAiConsensus(params: {
         history: [],
         apiKeyOverride: params.apiKeys?.groq,
         temperature: 0.05,
+        timeoutMs: 4500,
+        maxModels: 1,
       });
       if (synth?.text) verifiedText = synth.text;
     } catch {
@@ -777,6 +800,7 @@ async function runTriAiConsensus(params: {
         history: [],
         apiKeyOverride: params.apiKeys?.chatgpt,
         temperature: 0.05,
+        timeoutMs: 4500,
       });
       if (synth?.text) verifiedText = synth.text;
     } catch {
@@ -791,6 +815,8 @@ async function runTriAiConsensus(params: {
         input: verificationPrompt,
         apiKeyOverride: params.apiKeys?.gemini,
         temperature: 0.05,
+        timeoutMs: 4500,
+        maxModels: 1,
       });
       if (synth?.text) verifiedText = synth.text;
     } catch {

@@ -3,6 +3,8 @@ import { GeminiProviderError, solveAnyProblem, type RuntimeApiKeys } from "@/lib
 import { parseSafeJsonRequest } from "@/lib/securityFirewall";
 import type { AcademicLevelId, AiEngineChoice } from "@/lib/types";
 
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   try {
     const safeBody = await parseSafeJsonRequest<{

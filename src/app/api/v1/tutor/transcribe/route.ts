@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { transcribeTutorAudio, type RuntimeApiKeys } from "@/lib/aiEngine";
 
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   try {
     const contentType = (req.headers.get("content-type") || "").toLowerCase();

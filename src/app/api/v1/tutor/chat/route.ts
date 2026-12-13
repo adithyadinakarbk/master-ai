@@ -4,6 +4,8 @@ import { parseSafeJsonRequest } from "@/lib/securityFirewall";
 import { readStore } from "@/lib/storage";
 import type { AiEngineChoice } from "@/lib/types";
 
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   try {
     const safeBody = await parseSafeJsonRequest<{
