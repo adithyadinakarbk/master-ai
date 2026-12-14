@@ -381,6 +381,26 @@ describe("MASTER AI — Evidence-Based Mastery & Shared Exam Intelligence", () =
     assert.ok(stats);
     assert.match(stats.exactAnswer, /Mean = 8, Median = 8/);
 
+    const det = tryComputeExactGroundTruth("determinant of [[2,3],[1,4]]");
+    assert.ok(det);
+    assert.equal(det.exactAnswer, "det = 5");
+
+    const primes = tryComputeExactGroundTruth("prime factors of 360");
+    assert.ok(primes);
+    assert.match(primes.exactAnswer, /2\^3 × 3\^2 × 5/);
+
+    const bin = tryComputeExactGroundTruth("convert 45 to binary");
+    assert.ok(bin);
+    assert.match(bin.exactAnswer, /101101₂/);
+
+    const geom = tryComputeExactGroundTruth("distance between (0,0) and (3,4)");
+    assert.ok(geom);
+    assert.match(geom.exactAnswer, /Distance = 5/);
+
+    const implicitQuad = tryComputeExactGroundTruth("solve x^2 - 5x + 6");
+    assert.ok(implicitQuad);
+    assert.match(implicitQuad.exactAnswer, /3.*2/);
+
     const tutorExact = await generateTutorReply({
       message: "integral of 3x^2 from 0 to 2",
       depth: "advanced",

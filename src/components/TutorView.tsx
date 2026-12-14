@@ -100,10 +100,18 @@ export function TutorView({
   dark: boolean;
   onOpenSettings?: () => void;
 }) {
+  const [subjectScopeId, setSubjectScopeId] = useState<string>(
+    initialTopicId ? selectedJourneyId : "general"
+  );
   const activeJourney =
-    journeys.find((j) => j.id === selectedJourneyId) || journeys[0];
-  const topicId = initialTopicId || activeJourney?.topics[0]?.id || "";
-  const adaptationNotes = "Step-by-step Socratic coaching";
+    subjectScopeId === "general"
+      ? undefined
+      : journeys.find((j) => j.id === subjectScopeId) || journeys[0];
+  const topicId =
+    subjectScopeId === "general"
+      ? undefined
+      : initialTopicId || activeJourney?.topics[0]?.id || undefined;
+  const adaptationNotes = "Exact direct answers with clear step-by-step derivations";
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [previousInteractionId, setPreviousInteractionId] = useState<string | undefined>(undefined);
@@ -1824,6 +1832,22 @@ export function TutorView({
                   )}
                 </div>
               )}
+
+              <div>
+                <select
+                  aria-label="Tutor Subject Focus"
+                  value={subjectScopeId}
+                  onChange={(e) => setSubjectScopeId(e.target.value)}
+                  className="master-input w-full rounded-xl px-3 py-1.5 text-base sm:text-[11px]"
+                >
+                  <option value="general">All Subjects • Exact Auto-Detect</option>
+                  {journeys.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      Track: {j.subject}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Single Unified Voice Control Template */}

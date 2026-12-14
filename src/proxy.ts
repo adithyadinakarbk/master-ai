@@ -20,6 +20,8 @@ export function proxy(req: NextRequest) {
   const isStaticAsset =
     pathname.startsWith("/_next/static") ||
     pathname.startsWith("/_next/image") ||
+    pathname.startsWith("/assets/") ||
+    pathname === "/manifest.webmanifest" ||
     pathname === "/favicon.ico" ||
     pathname === "/master-ai-logo.png" ||
     pathname === "/ai-tutor-logo.png" ||

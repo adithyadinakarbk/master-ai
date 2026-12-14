@@ -412,8 +412,8 @@ async function callOpenAiChat(params: {
 }
 
 const GROQ_FAST_MODELS = [
-  "llama-3.3-70b-versatile",
   "openai/gpt-oss-120b",
+  "llama-3.3-70b-versatile",
   "llama-3.1-8b-instant",
 ] as const;
 
@@ -1079,8 +1079,10 @@ function buildTutorPromptBundle(params: {
   );
 
   const contextText = params.topic
-    ? `Active subject: ${params.subject || "STEM"}. Active topic: ${params.topic.title} (${params.topic.summary}).`
-    : `Subject focus: ${params.subject || "General Learning"}.`;
+    ? `Optional active course track: ${params.subject || "STEM"} (${params.topic.title}). Only apply this course framing if the user's question belongs to it; otherwise answer the question directly in its true domain.`
+    : params.subject
+    ? `Subject context: ${params.subject} (if the question belongs to another domain, answer the actual question asked cleanly).`
+    : "Answer across any academic domain (Class 6 through Ph.D, STEM, CS, logic, sciences).";
 
   const languageLine =
     params.language &&
@@ -1091,30 +1093,31 @@ function buildTutorPromptBundle(params: {
 
   const depthGuidance =
     params.depth === "concise"
-      ? "Keep explanations crisp and direct (under 150 words) using short bullet points and one worked example."
+      ? "State the exact direct answer in sentence 1, then explain concisely (under 150 words) with short bullet points and one concrete example."
       : [
-          "OPERATE AT ADVANCED EXPERT PRECISION LEVEL (up to 360 words):",
-          "1. State the core principle and exact numeric/symbolic answer first (give exact reduced fractions, simplified radicals, scientific notation, and SI units — never round prematurely).",
-          "2. Show clean step-by-step derivation or logic table without skipping intermediate algebra.",
-          "3. Conclude with a brief Verification Check or Edge-Case Insight.",
+          "OPERATE AT EXACT-ANSWER PRECISION LEVEL (up to 360 words):",
+          "1. Line 1 MUST give the direct, exact answer immediately (exact number/fraction/radical, exact formula, exact definition, or exact code syntax — NEVER guess, approximate unnecessarily, or dodge the question).",
+          "2. Follow with clear step-by-step derivation, runnable code snippet (if CS/programming), or truth/comparison table (using spaced Markdown tables).",
+          "3. If a term spans both Computer Science (e.g., if/else branching) and Formal Logic (P → Q), cover the primary programming/practical meaning clearly alongside any formal distinction.",
+          "4. Conclude with a brief Verification Check or Edge-Case Insight.",
         ].join("\n");
 
   const groundTruthPrompt = groundTruth
     ? [
         `MANDATORY VERIFIED EXACT COMPUTATION (${groundTruth.category}): ${groundTruth.exactAnswer}`,
-        "Reference derivation steps:",
+        "Verified deterministic derivation steps:",
         groundTruth.stepsMarkdown,
-        "Your response MUST match this verified exact value cleanly without contradicting or loosely rounding it.",
+        "CRITICAL RULE: State this verified exact answer verbatim at the very top of your response and match every step without rounding error or contradiction.",
       ].join("\n")
     : "";
 
   const systemInstruction = [
-    "You are MASTER AI Advanced Personal Tutor. Prioritize mathematical, scientific, technical accuracy, and clarity.",
+    "You are MASTER AI Exact-Precision Tutor. Accuracy, exactness, and clarity come first.",
     depthGuidance,
     "STRICT FORMATTING RULE: NEVER output raw LaTeX delimiters or macros (no \\(, \\), \\[, \\], \\begin{cases}, \\frac, \\text{}, \\ge, \\le, \\cdot). Use clean Unicode symbols (≥, ≤, ×, ÷, →, ², ³, √, ±, ¬, ∧, ∨). Always use normal ASCII spaces around words and variables (e.g. 'if P holds', NEVER run words together or use narrow spaces). Use standard spaced Markdown pipe tables like `| P | Q | P → Q |` when showing tables.",
     "Do NOT end with a 'Check-in:' line because the app displays it separately.",
     contextText,
-    `Adaptation style: ${params.adaptationNotes || "Rigorous, crystal-clear, exact-value coaching"}`,
+    `Adaptation style: ${params.adaptationNotes || "Exact, direct, step-by-step coaching"}`,
     groundTruthPrompt,
     languageLine,
   ]
@@ -1129,11 +1132,10 @@ function buildTutorPromptBundle(params: {
           .join("\n")}\n\nCurrent question: `
       : "";
 
-  const topicName = params.topic?.title || params.subject || "this concept";
   const suggestedFollowUps = [
-    `Explain ${topicName} even simpler`,
-    `Give 1 harder practice question`,
-    `Show common mistakes & edge cases`,
+    "Give 1 worked example with exact steps",
+    "Test me with 1 practice question",
+    "Show common mistakes & edge cases",
   ];
 
   return { groundTruth, systemInstruction, contextPrefix, suggestedFollowUps };
@@ -1514,8 +1516,9 @@ export async function generateTutorReplyStream(params: {
         },
         body: JSON.stringify({
           model,
-          max_tokens: depth === "concise" ? 700 : 1400,
-          temperature: 0.1,
+          max_tokens: depth === "concise" ? 750 : 1450,
+          temperature: 0.08,
+          reasoning_effort: "low",
           stream: true,
           messages: [
             { role: "system", content: systemInstruction },

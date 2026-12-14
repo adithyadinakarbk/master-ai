@@ -527,11 +527,16 @@ export function tryComputeExactGroundTruth(
     }
   }
 
-  // 2. Quadratic equation ax^2 + bx + c = rhs
-  const quadFullMatch = normalizedEq.match(
+  // 2. Quadratic equation ax^2 + bx + c = rhs (or implicit = 0 when prefixed with solve/roots/factor)
+  const implicitQuad =
+    !/=/.test(normalizedEq) &&
+    /\b(?:solve|roots?|zeros?|factor)\b/i.test(normalizedEq) &&
+    /x\^2/i.test(normalizedEq);
+  const quadTarget = implicitQuad ? `${normalizedEq} = 0` : normalizedEq;
+  const quadFullMatch = quadTarget.match(
     /([+-]?\s*\d*(?:\.\d+)?)\s*x\^2(?:\s*([+-]\s*\d*(?:\.\d+)?)\s*x)?(?:\s*([+-]\s*\d+(?:\.\d+)?))?\s*=\s*([+-]?\s*\d+(?:\.\d+)?)/i
   );
-  if (quadFullMatch && /x\^2/i.test(normalizedEq)) {
+  if (quadFullMatch && /x\^2/i.test(quadTarget)) {
     const parseCoeff = (raw?: string) => {
       if (!raw) return 1;
       const s = raw.replace(/\s+/g, "");
@@ -848,7 +853,172 @@ export function tryComputeExactGroundTruth(
     };
   }
 
-  // 10. Simplified Radical query e.g. "simplify sqrt(72)" or "sqrt(144)"
+  // 9b. Decimal -> Binary / Hexadecimal or Hex -> Decimal
+  const decToBaseMatch = trimmed.match(/(?:convert\s+)?(\d+)\s+(?:to|in|into)\s+(binary|hex|hexadecimal|octal)\b/i);
+  if (decToBaseMatch) {
+    const n = Number(decToBaseMatch[1]);
+    const targetBase = decToBaseMatch[2].toLowerCase();
+    if (Number.isInteger(n) && n >= 0 && n <= 1e12) {
+      const bin = n.toString(2);
+      const hex = n.toString(16).toUpperCase();
+      const oct = n.toString(8);
+      const primary = targetBase.startsWith("hex")
+        ? `0x${hex}`
+        : targetBase === "octal"
+        ? `${oct}₈`
+        : `${bin}₂`;
+      const exactAns = `${n}₁₀ = ${primary} (Bin: ${bin}₂, Hex: 0x${hex})`;
+      return {
+        category: "Base Conversion",
+        exactAnswer: exactAns,
+        stepsMarkdown: [
+          `### Step-by-Step Conversion (${bandLabel})`,
+          `1. Divide \`${n}\` repeatedly by the target radix and read remainders bottom-to-top.`,
+          `2. Binary: **${bin}₂**, Octal: **${oct}₈**, Hexadecimal: **0x${hex}**.`,
+          "",
+          "### Final Answer",
+          `**${exactAns}**`,
+        ].join("\n"),
+      };
+    }
+  }
+
+  const hexToDecMatch = trimmed.match(/\b0x([0-9a-f]+)\b/i);
+  if (hexToDecMatch) {
+    const hex = hexToDecMatch[1].toUpperCase();
+    const dec = parseInt(hex, 16);
+    if (Number.isFinite(dec)) {
+      return {
+        category: "Hexadecimal Conversion",
+        exactAnswer: `0x${hex} = ${dec}₁₀`,
+        stepsMarkdown: [
+          `### Hexadecimal to Decimal (${bandLabel})`,
+          `Expand \`0x${hex}\` in powers of 16 to obtain **${dec}₁₀**.`,
+        ].join("\n"),
+      };
+    }
+  }
+
+  // 9c. 2x2 Matrix Determinant e.g. "determinant of [[2,3],[1,4]]"
+  const det2x2Match = trimmed.match(
+    /(?:det|determinant)[^\[]*\[\s*\[\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\]\s*,\s*\[\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\]\s*\]/i
+  );
+  if (det2x2Match) {
+    const a = Number(det2x2Match[1]);
+    const b = Number(det2x2Match[2]);
+    const c = Number(det2x2Match[3]);
+    const d = Number(det2x2Match[4]);
+    const detVal = a * d - b * c;
+    const exactAns = formatExactAndDecimal(detVal);
+    return {
+      category: "Matrix Determinant (2×2)",
+      exactAnswer: `det = ${exactAns}`,
+      stepsMarkdown: [
+        `### 2×2 Matrix Determinant (${bandLabel})`,
+        `1. Compute \`det = a·d - b·c = (${a})(${d}) - (${b})(${c}) = ${formatExactDecimal(a * d)} - ${formatExactDecimal(b * c)}\`.`,
+        `2. Determinant = **${exactAns}** (${Math.abs(detVal) < 1e-12 ? "singular / non-invertible" : "invertible"}).`,
+      ].join("\n"),
+    };
+  }
+
+  // 9d. Prime Factorization & Primality check
+  const primeMatch = trimmed.match(/\b(?:prime\s+factors?(?:\s+of)?|factorize)\s+(\d+)\b/i);
+  if (primeMatch) {
+    const orig = Number(primeMatch[1]);
+    if (Number.isInteger(orig) && orig >= 2 && orig <= 1e12) {
+      let rem = orig;
+      const counts = new Map<number, number>();
+      for (let d = 2; d * d <= rem; d += d === 2 ? 1 : 2) {
+        while (rem % d === 0) {
+          counts.set(d, (counts.get(d) || 0) + 1);
+          rem /= d;
+        }
+      }
+      if (rem > 1) counts.set(rem, (counts.get(rem) || 0) + 1);
+      const expr = Array.from(counts.entries())
+        .map(([p, e]) => (e > 1 ? `${p}^${e}` : String(p)))
+        .join(" × ");
+      const isPrime = counts.size === 1 && counts.get(orig) === 1;
+      const exactAns = `${orig} = ${expr}${isPrime ? " (Prime)" : ""}`;
+      return {
+        category: "Prime Factorization",
+        exactAnswer: exactAns,
+        stepsMarkdown: [
+          `### Fundamental Theorem of Arithmetic (${bandLabel})`,
+          `1. Divide \`${orig}\` successively by smallest prime divisors.`,
+          `2. Exact prime factorization: **${exactAns}**.`,
+        ].join("\n"),
+      };
+    }
+  }
+
+  // 9e. 2D Distance & Slope between points (x1, y1) and (x2, y2)
+  const distMatch = trimmed.match(
+    /\b(?:distance|slope|midpoint)\b[^()]*\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)[^()]*\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/i
+  );
+  if (distMatch) {
+    const x1 = Number(distMatch[1]);
+    const y1 = Number(distMatch[2]);
+    const x2 = Number(distMatch[3]);
+    const y2 = Number(distMatch[4]);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dSq = dx * dx + dy * dy;
+    const dist = Math.sqrt(dSq);
+    const rad = Number.isInteger(dSq) ? simplifySquareRoot(dSq) : null;
+    const distLabel = rad && rad.inner > 1 ? `${rad.label} (= ${formatExactDecimal(dist)})` : formatExactAndDecimal(dist);
+    const slopeStr = Math.abs(dx) < 1e-12 ? "undefined (vertical)" : formatExactAndDecimal(dy / dx);
+    const exactAns = `Distance = ${distLabel}, Slope = ${slopeStr}, Midpoint = (${formatExactDecimal((x1 + x2) / 2)}, ${formatExactDecimal((y1 + y2) / 2)})`;
+    return {
+      category: "Coordinate Geometry",
+      exactAnswer: exactAns,
+      stepsMarkdown: [
+        `### Coordinate Geometry (${bandLabel})`,
+        `1. \`Δx = ${dx}\`, \`Δy = ${dy}\`, \`Δx² + Δy² = ${formatExactDecimal(dSq)}\`.`,
+        `2. Euclidean distance = **${distLabel}**.`,
+        `3. Slope \`m = Δy/Δx = ${slopeStr}\`, Midpoint = **(${formatExactDecimal((x1 + x2) / 2)}, ${formatExactDecimal((y1 + y2) / 2)})**.`,
+      ].join("\n"),
+    };
+  }
+
+  // 10. Simplified Radical query & natural-language sqrt/cbrt/factorial
+  const nlUnaryMatch = trimmed.match(
+    /^(?:what\s+is|calculate|compute|evaluate|find|simplify)?\s*(?:the\s+)?(square\s+root|cube\s+root|factorial)\s+(?:of\s+)?(\d+(?:\.\d+)?)\s*\??$/i
+  );
+  if (nlUnaryMatch) {
+    const kind = nlUnaryMatch[1].toLowerCase();
+    const num = Number(nlUnaryMatch[2]);
+    if (kind.startsWith("square") && Number.isInteger(num) && num >= 0) {
+      const simplified = simplifySquareRoot(num);
+      if (simplified) {
+        const dec = formatExactDecimal(Math.sqrt(num));
+        const exactAns = simplified.inner === 1 ? simplified.label : `${simplified.label} (= ${dec})`;
+        return {
+          category: "Exact Radical",
+          exactAnswer: exactAns,
+          stepsMarkdown: `### Square Root (${bandLabel})\n**√${num} = ${exactAns}**`,
+        };
+      }
+    }
+    if (kind.startsWith("cube") && num >= 0) {
+      const cbrtVal = Math.cbrt(num);
+      const exactAns = formatExactAndDecimal(cbrtVal);
+      return {
+        category: "Cube Root",
+        exactAnswer: exactAns,
+        stepsMarkdown: `### Cube Root (${bandLabel})\n**∛${num} = ${exactAns}**`,
+      };
+    }
+    if (kind === "factorial" && Number.isInteger(num) && num >= 0 && num <= 170) {
+      const fVal = factorialExact(num);
+      return {
+        category: "Factorial",
+        exactAnswer: `${num}! = ${fVal}`,
+        stepsMarkdown: `### Factorial (${bandLabel})\n**${num}! = ${fVal}**`,
+      };
+    }
+  }
+
   const sqrtIntMatch = trimmed.match(/^(?:what is|calculate|evaluate|simplify)?\s*(?:sqrt|√)\s*\(?\s*(\d+)\s*\)?\s*\??$/i);
   if (sqrtIntMatch) {
     const n = Number(sqrtIntMatch[1]);

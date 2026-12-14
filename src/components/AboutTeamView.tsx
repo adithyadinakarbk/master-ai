@@ -25,7 +25,7 @@ export function AboutTeamView({
   return (
     <div className="space-y-6">
       {/* Website Briefing & Left-Corner Blended Glass Logo Hero */}
-      <section className="master-card relative overflow-hidden rounded-2xl p-6 sm:p-8 space-y-6">
+      <section data-gsap="reveal" className="master-card relative overflow-hidden rounded-2xl p-6 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="master-logo-glass inline-flex items-center rounded-2xl px-4 py-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}

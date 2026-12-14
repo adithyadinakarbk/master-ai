@@ -251,7 +251,7 @@ export function DashboardView({
         {/* Top Aligned Stage: Left Copy + Actions | Right Blended Bright Portrait */}
         <div className="relative z-10 grid items-center gap-6 md:grid-cols-[1.06fr_0.94fr] lg:gap-10">
           <div className="min-w-0 flex flex-col items-center text-center md:items-start md:text-left mx-auto md:mx-0 max-w-xl">
-            <div className="inline-flex items-center gap-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-[#9AA6B2]">
+            <div data-gsap="hero-stagger" className="inline-flex items-center gap-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-[#9AA6B2]">
               <span
                 aria-hidden="true"
                 className="inline-block h-1.5 w-1.5 rounded-full bg-[#56E2C5] shadow-[0_0_0_4px_rgba(86,226,197,0.14)] animate-pulse"
@@ -259,13 +259,14 @@ export function DashboardView({
               Welcome back, {learnerName} • 3-AI Mature Male Voice Live
             </div>
 
-            <h1 className="hero-headline mt-5">
+            <h1 data-gsap="hero-stagger" className="hero-headline mt-5">
               Learn anything.
               <br />
               <span className="hero-headline__italic">Master</span> everything.
             </h1>
 
             <p
+              data-gsap="hero-stagger"
               className="mt-5 max-w-[44ch] text-sm sm:text-[15px] leading-[1.75]"
               style={{ color: "var(--text-secondary)" }}
             >
@@ -274,7 +275,7 @@ export function DashboardView({
               across Class 6 through Ph.D.
             </p>
 
-            <div className="mt-7 flex flex-wrap items-center justify-center md:justify-start gap-3 sm:gap-4">
+            <div data-gsap="hero-stagger" className="mt-7 flex flex-wrap items-center justify-center md:justify-start gap-3 sm:gap-4">
               <button
                 type="button"
                 onClick={() => onStartLearning(continueJourney?.id)}
@@ -307,7 +308,7 @@ export function DashboardView({
             </div>
           </div>
 
-          <div className="mx-auto w-full max-w-[480px]">
+          <div data-gsap="parallax-portrait" className="mx-auto w-full max-w-[480px]">
             <CyberneticPortraitStage
               showCoreBar={false}
               onActivateTutor={() => onOpenTutor?.()}
@@ -400,7 +401,7 @@ export function DashboardView({
       </div>
 
       {/* 01 // Workspace Snapshot */}
-      <section className="space-y-4">
+      <section data-gsap="reveal" className="space-y-4">
         <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
           <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#56E2C5]">
             01 // Learning Telemetry &amp; Resume
@@ -522,7 +523,7 @@ export function DashboardView({
       </section>
 
       {/* 02 // Pre-Set Subject Templates */}
-      <section className="space-y-4">
+      <section data-gsap="reveal" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
           <div>
             <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#56E2C5]">
@@ -534,7 +535,7 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div data-gsap="stagger-grid" className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {templates.map((tpl) => {
             const existingJourney = journeys.find((j) => j.templateKey === tpl.key);
             const mastered = existingJourney
@@ -546,6 +547,7 @@ export function DashboardView({
             return (
               <div
                 key={tpl.key}
+                data-gsap="stagger-item"
                 className="master-card flex flex-col justify-between rounded-2xl p-4 transition"
               >
                 <div className="space-y-2.5">
@@ -590,7 +592,7 @@ export function DashboardView({
       </section>
 
       {/* 03 // Complete Academic Ladder: Class 6 Standard → B.Tech → M.Tech → Ph.D */}
-      <section className="master-card rounded-2xl p-5 md:p-6 space-y-4">
+      <section data-gsap="reveal" className="master-card rounded-2xl p-5 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
           <div>
             <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#56E2C5]">
@@ -713,7 +715,7 @@ export function DashboardView({
       </section>
 
       {/* 04 // Active Learning Journeys + Custom Creator */}
-      <section className="master-card rounded-2xl p-5 md:p-6 space-y-5">
+      <section data-gsap="reveal" className="master-card rounded-2xl p-5 md:p-6 space-y-5">
         <div className="border-b border-white/10 pb-2.5">
           <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#56E2C5]">
             04 // Active Roadmaps &amp; Custom Builder
@@ -724,7 +726,7 @@ export function DashboardView({
           </h2>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div data-gsap="stagger-grid" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {journeys.map((j) => {
             const mastered = Object.values(j.mastery).filter(
               (m) => m.status === "mastered"
@@ -733,6 +735,7 @@ export function DashboardView({
               <button
                 key={j.id}
                 type="button"
+                data-gsap="stagger-item"
                 onClick={() => onSelectJourney(j.id)}
                 className="master-card-elevated flex flex-col items-start rounded-xl p-4 text-left transition hover:border-[#56E2C5]/60"
               >

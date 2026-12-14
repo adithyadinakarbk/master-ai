@@ -33,6 +33,7 @@ import { TUTOR_PREFS_EVENT, readTutorPrefs, writeTutorPrefs } from "@/lib/tutorP
 import { AboutTeamView } from "./AboutTeamView";
 import { DashboardView, type ExamGoalSummary, type TemplateSummary } from "./DashboardView";
 import { ExamView } from "./ExamView";
+import { GsapScrollChoreographer } from "./GsapScrollChoreographer";
 import { MasteryView } from "./MasteryView";
 import { ProblemSolverView } from "./ProblemSolverView";
 import { RevisionView } from "./RevisionView";
@@ -163,6 +164,7 @@ export function MasterAiWorkspace() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const syncVoiceState = () => {
@@ -210,43 +212,55 @@ export function MasterAiWorkspace() {
   }, [dark]);
 
   const loadAll = useCallback(async () => {
+    setLoadError(null);
     try {
-      const [hRes, tRes, jRes, eRes, aRes] = await Promise.all([
-        fetch("/api/v1/health"),
-        fetch("/api/v1/templates"),
-        fetch("/api/v1/journeys"),
-        fetch("/api/v1/exams"),
-        fetch("/api/v1/auth"),
-      ]);
-      const hJson = (await hRes.json()) as HealthPayload;
-      const tJson = (await tRes.json()) as { templates: TemplateSummary[] };
-      const jJson = (await jRes.json()) as JourneysPayload;
-      const eJson = (await eRes.json()) as ExamsPayload;
-      const aJson = aRes.ok ? ((await aRes.json()) as AuthSessionState) : null;
+      const fetchJson = async <T,>(url: string): Promise<T | null> => {
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) return null;
+          return (await res.json()) as T;
+        } catch {
+          return null;
+        }
+      };
 
-      setHealth(hJson);
-      setTemplates(tJson.templates || []);
-      setJourneysData(jJson);
-      setExamsData({
-        exams: eJson.exams || [],
-        attempts: eJson.attempts || [],
-      });
+      const [hJson, tJson, jJson, eJson, aJson] = await Promise.all([
+        fetchJson<HealthPayload>("/api/v1/health"),
+        fetchJson<{ templates: TemplateSummary[] }>("/api/v1/templates"),
+        fetchJson<JourneysPayload>("/api/v1/journeys"),
+        fetchJson<ExamsPayload>("/api/v1/exams"),
+        fetchJson<AuthSessionState>("/api/v1/auth"),
+      ]);
+
+      if (hJson) setHealth(hJson);
+      if (tJson) setTemplates(tJson.templates || []);
+      if (jJson) {
+        setJourneysData(jJson);
+        setSelectedJourneyId((prev) =>
+          prev && jJson.journeys.some((j) => j.id === prev)
+            ? prev
+            : jJson.journeys[0]?.id || ""
+        );
+      } else {
+        setLoadError("Unable to load workspace data cleanly. Check connection and tap Retry.");
+      }
+      if (eJson) {
+        setExamsData({
+          exams: eJson.exams || [],
+          attempts: eJson.attempts || [],
+        });
+      }
       if (aJson) {
         setAuthState(aJson);
-        if (!authNameInput) {
-          setAuthNameInput(aJson.user?.name || jJson.learnerName || "");
-        }
+        setAuthNameInput((prev) => prev || aJson.user?.name || jJson?.learnerName || "");
       }
-      setSelectedJourneyId((prev) =>
-        prev && jJson.journeys.some((j) => j.id === prev)
-          ? prev
-          : jJson.journeys[0]?.id || ""
-      );
       setExamRefreshToken((n) => n + 1);
+    } catch {
+      setLoadError("Network connection interrupted while loading MASTER AI.");
     } finally {
       setLoading(false);
     }
-  }, [authNameInput]);
+  }, []);
 
   async function handleUserAccess(mode: "login" | "guest") {
     setAuthBusy(true);
@@ -362,6 +376,9 @@ export function MasterAiWorkspace() {
     setMobileNavOpen(false);
     setNotificationsOpen(false);
     setProfileMenuOpen(false);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   // Real Global Search index across Journeys/Topics & Class 6–Ph.D Subjects
@@ -491,6 +508,7 @@ export function MasterAiWorkspace() {
 
       {/* Subtle Illuminated Screen Edge & 4-Corner Optical Lighting */}
       <div aria-hidden="true" className="master-edge-lighting-frame" />
+      <GsapScrollChoreographer triggerKey={`${tab}-${loading}`} />
 
       {/* Mobile Glass Drawer Overlay */}
       {mobileNavOpen && (
@@ -953,12 +971,29 @@ export function MasterAiWorkspace() {
 
       {/* Main Workspace Canvas */}
       <main className="relative z-10 mx-auto w-full max-w-[1380px] flex-1 px-3 sm:px-8 pt-4 pb-24 lg:py-6 min-w-0">
-          {loading || !journeysData ? (
+          {loading ? (
             <div className="flex flex-col items-center justify-center py-28 gap-3">
               <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
               <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
                 Loading MASTER AI workspace &amp; verified curricula...
               </p>
+            </div>
+          ) : !journeysData ? (
+            <div className="master-card mx-auto my-16 max-w-md rounded-2xl p-6 text-center space-y-4">
+              <h2 className="font-display text-lg font-bold">Connection Interrupted</h2>
+              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                {loadError || "Unable to reach the workspace API right now."}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  void loadAll();
+                }}
+                className="master-btn-primary rounded-xl px-5 py-2.5 text-xs font-semibold"
+              >
+                Retry Loading Workspace
+              </button>
             </div>
           ) : (
             <div key={tab} className="master-fade-in">
