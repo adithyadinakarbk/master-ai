@@ -18,10 +18,30 @@ const SUPERSCRIPT_DIGITS: Record<string, string> = {
   "+": "⁺",
 };
 
+function formatMatrixEnvironment(kind: string, body: string): string {
+  const rows = body
+    .split(/\\\\(?:\[\d+(?:pt|px|em)\])?/g)
+    .map((r) => r.trim())
+    .filter(Boolean);
+  if (rows.length === 0) return "";
+  if (kind === "aligned" || kind === "align" || kind === "align*") {
+    return rows.map((r) => r.replace(/&/g, " ")).join("\n");
+  }
+  const open = kind === "vmatrix" || kind === "Vmatrix" ? "|" : "[";
+  const close = kind === "vmatrix" || kind === "Vmatrix" ? "|" : "]";
+  return rows
+    .map((r) => `${open} ${r.split("&").map((c) => c.trim()).join("   ")} ${close}`)
+    .join("\n");
+}
+
 function toReadableMathExpression(raw: string): string {
   let text = raw
     .replace(/[\u202f\u2009\u200a\u200b\u00a0]/g, " ")
     .replace(/\u2011/g, "-")
+    .replace(
+      /\\begin\{(pmatrix|bmatrix|vmatrix|Vmatrix|matrix|aligned|align\*?)\}([\s\S]*?)\\end\{\1\}/g,
+      (_m, kind: string, body: string) => formatMatrixEnvironment(kind, body)
+    )
     .replace(/\\text\{([^{}]*)\}/g, " $1 ")
     .replace(/\\mathrm\{([^{}]*)\}/g, "$1")
     .replace(/\\mathbf\{([^{}]*)\}/g, "$1")
@@ -120,8 +140,8 @@ function normalizeReadableTutorMarkdown(raw: string): string {
           const [exprPart, condPart] = row.split("&").map((s) => toReadableMathExpression(s || ""));
           return condPart ? `- ${exprPart}   (${condPart})` : `- ${exprPart}`;
         });
-      const header = cleanLhs ? `$$FORMULA_START$$\n${cleanLhs}\n` : `$$FORMULA_START$$\n`;
-      return `\n${header}${branches.join("\n")}\n$$FORMULA_END$$\n`;
+      const header = cleanLhs ? `[[FORMULA_CARD_START]]\n${cleanLhs}\n` : `[[FORMULA_CARD_START]]\n`;
+      return `\n${header}${branches.join("\n")}\n[[FORMULA_CARD_END]]\n`;
     }
   );
 
@@ -129,8 +149,15 @@ function normalizeReadableTutorMarkdown(raw: string): string {
   out = out.replace(/\\\[([\s\S]*?)\\\]|\$\$([\s\S]*?)\$\$/g, (_m, a?: string, b?: string) => {
     const inner = toReadableMathExpression((a ?? b ?? "").trim());
     if (!inner) return "";
-    return `\n$$FORMULA_START$$\n${inner}\n$$FORMULA_END$$\n`;
+    return `\n[[FORMULA_CARD_START]]\n${inner}\n[[FORMULA_CARD_END]]\n`;
   });
+
+  // Also convert any bare \begin{pmatrix/bmatrix/vmatrix} blocks outside delimiters
+  out = out.replace(
+    /\\begin\{(pmatrix|bmatrix|vmatrix|Vmatrix|matrix|aligned|align\*?)\}([\s\S]*?)\\end\{\1\}/g,
+    (_m, kind: string, body: string) =>
+      `\n[[FORMULA_CARD_START]]\n${toReadableMathExpression(formatMatrixEnvironment(kind, body))}\n[[FORMULA_CARD_END]]\n`
+  );
 
   // Convert inline \(...\) and single-dollar inline math $...$ while preserving surrounding word spaces
   out = replaceDelimitedMathSafely(out, /\\\(([\s\S]*?)\\\)/g, (_m, inner) => inner);
@@ -285,7 +312,7 @@ export function FormattedMessage({
   dark: boolean;
 }) {
   const normalized = normalizeReadableTutorMarkdown(content);
-  const blocks = normalized.split(/(```[\s\S]*?```|\$\$FORMULA_START\$\$[\s\S]*?\$\$FORMULA_END\$\$)/g);
+  const blocks = normalized.split(/(```[\s\S]*?```|\[\[FORMULA_CARD_START\]\][\s\S]*?\[\[FORMULA_CARD_END\]\])/g);
 
   return (
     <div className="min-w-0 max-w-full space-y-2 break-words text-[13px] sm:text-xs leading-relaxed">
@@ -306,10 +333,10 @@ export function FormattedMessage({
           );
         }
 
-        if (block.startsWith("$$FORMULA_START$$") && block.endsWith("$$FORMULA_END$$")) {
+        if (block.startsWith("[[FORMULA_CARD_START]]") && block.endsWith("[[FORMULA_CARD_END]]")) {
           const inner = block
-            .replace("$$FORMULA_START$$", "")
-            .replace("$$FORMULA_END$$", "")
+            .replace("[[FORMULA_CARD_START]]", "")
+            .replace("[[FORMULA_CARD_END]]", "")
             .trim();
           return (
             <div

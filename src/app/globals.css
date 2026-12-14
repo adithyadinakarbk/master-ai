@@ -502,14 +502,14 @@
 }
 
 .mobile-bottom-dock {
-  background: rgba(8, 13, 21, 0.94);
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  background: rgba(6, 9, 13, 0.97);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 [data-theme="light"] .mobile-bottom-dock {
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.97);
 }
 
 @media (max-width: 768px) {
