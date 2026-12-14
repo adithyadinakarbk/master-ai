@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Check,
+  Copy,
   Loader2,
   Maximize2,
   Mic,
@@ -10,10 +12,12 @@ import {
   Minimize2,
   Send,
   Settings,
+  ShieldCheck,
   Square,
   User,
   Volume2,
   VolumeX,
+  Zap,
 } from "lucide-react";
 import { FormattedMessage } from "./FormattedMessage";
 import { TutorMotionOrb, type OrbMotionState } from "./TutorMotionOrb";
@@ -108,6 +112,10 @@ export function TutorView({
   // Synced Voice & AI Engine settings (configured in Settings tab)
   const [preferredProvider, setPreferredProvider] = useState<AiEngineChoice>("auto");
   const [depth, setDepth] = useState<"advanced" | "concise">("advanced");
+  const [speedMode, setSpeedMode] = useState<"fast" | "consensus">("fast");
+  const [hdAudio, setHdAudio] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isCompactScreen, setIsCompactScreen] = useState(false);
   const [userKeys, setUserKeys] = useState<UserApiKeyState>({ chatgpt: "", groq: "" });
 
   // Motion Orb & MASTER AI Voice synthesis/listening state
@@ -139,6 +147,8 @@ export function TutorView({
   const rafRef = useRef<number | null>(null);
   const speakSeqRef = useRef<number>(0);
   const abortCtrlRef = useRef<AbortController | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const synthKeepAliveRef = useRef<number | null>(null);
@@ -148,6 +158,14 @@ export function TutorView({
   const voiceLangRef = useRef<SpeechLanguage>(voiceLang);
   const webSpeechBlockedRef = useRef<boolean>(false);
   const startListeningRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const updateViewport = () => setIsCompactScreen(window.innerWidth < 640);
+    updateViewport();
+    window.addEventListener("resize", updateViewport);
+    return () => window.removeEventListener("resize", updateViewport);
+  }, []);
 
   // Live microphone capture & speech recognition refs
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -505,7 +523,7 @@ export function TutorView({
 
   const speakText = useCallback(
     async (rawContent: string, messageId?: string) => {
-      const cleaned = prepareTextForTts(rawContent);
+      const cleaned = prepareTextForTts(rawContent, hdAudio ? 950 : 650);
       if (!cleaned) return;
 
       manualStopRef.current = false;
@@ -517,7 +535,6 @@ export function TutorView({
         cleaned.length > 135 ? `${cleaned.slice(0, 132).trim()}...` : cleaned;
       setSpokenCaption(preview);
       setActiveSpokenId(messageId || null);
-      setIsSynthesizing(true);
 
       let finishedOnce = false;
       const finishSpeech = (naturalCompletion = true) => {
@@ -533,20 +550,34 @@ export function TutorView({
           setJustCompleted(true);
           completionTimerRef.current = window.setTimeout(() => {
             setJustCompleted(false);
-          }, 1800);
+          }, 1500);
           if (handsFreeRef.current) {
             handsFreeTimerRef.current = window.setTimeout(() => {
               if (handsFreeRef.current && !manualStopRef.current) {
                 startListeningRef.current?.();
               }
-            }, 420);
+            }, 320);
           }
         }
       };
 
+      const canInstantBrowserSpeak =
+        typeof window !== "undefined" &&
+        "speechSynthesis" in window &&
+        voices.length > 0;
+
+      // Instant <50ms playback using browser SpeechSynthesis unless Studio HD TTS is enabled
+      if (!hdAudio && canInstantBrowserSpeak) {
+        setIsSynthesizing(false);
+        setIsSpeaking(true);
+        speakViaBrowserFallback(cleaned, seq, finishSpeech);
+        return;
+      }
+
+      setIsSynthesizing(true);
       const controller = new AbortController();
       abortCtrlRef.current = controller;
-      const ttsTimeout = window.setTimeout(() => controller.abort(), 5000);
+      const ttsTimeout = window.setTimeout(() => controller.abort(), 3200);
 
       try {
         const res = await fetch("/api/v1/tutor/speech", {
@@ -618,11 +649,13 @@ export function TutorView({
     [
       cleanupAudioElement,
       clearSpeechTimers,
+      hdAudio,
       masterVoiceId,
       speakViaBrowserFallback,
       speechRate,
       stopSpeaking,
       unlockAudioEngine,
+      voices.length,
     ]
   );
 
@@ -633,6 +666,24 @@ export function TutorView({
     return Object.keys(out).length > 0 ? out : undefined;
   }, [userKeys]);
 
+  const stopGeneration = useCallback(() => {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    setSending(false);
+    setSpokenCaption("Generation stopped — ready for your next question.");
+  }, []);
+
+  const handleCopyMessage = useCallback((id: string, text: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(text).then(() => {
+        setCopiedId(id);
+        window.setTimeout(() => {
+          setCopiedId((cur) => (cur === id ? null : cur));
+        }, 1600);
+      });
+    }
+  }, []);
+
   const sendMessage = useCallback(
     async (text: string, overrideProvider?: AiEngineChoice) => {
       const cleanedPrompt = text.trim();
@@ -641,7 +692,6 @@ export function TutorView({
       manualStopRef.current = false;
       setJustCompleted(false);
 
-      // Unlock audio element & Web Audio context synchronously inside user submit gesture
       if (autoSpeak) {
         unlockAudioEngine();
       }
@@ -654,9 +704,9 @@ export function TutorView({
           ? "ChatGPT"
           : activeEngine === "gemini"
           ? "Google Gemini"
-          : geminiConfigured
-          ? "Google Gemini"
-          : "MASTER AI";
+          : speedMode === "fast"
+          ? "MASTER AI Fast Core"
+          : "3-AI Consensus";
 
       const userMsg: TutorMessage = {
         id: `u-${Date.now()}`,
@@ -679,6 +729,7 @@ export function TutorView({
             provider: "adaptive-local",
             model: "Voice Utility Core",
             content: instantUtility.reply,
+            latencyMs: 5,
             timestamp: new Date().toISOString(),
           },
         ]);
@@ -692,21 +743,40 @@ export function TutorView({
           }
           completionTimerRef.current = window.setTimeout(() => {
             setJustCompleted(false);
-          }, 1800);
+          }, 1500);
         }
         return;
       }
 
+      const replyId = `a-${Date.now() + 1}`;
       setSending(true);
       setSpokenCaption(`Thinking with ${engineLabel}...`);
+
+      const controller = new AbortController();
+      chatAbortRef.current = controller;
+      const reqStartedAt = performance.now();
 
       try {
         const useInteractionChain =
           activeEngine === "auto" || activeEngine === "gemini";
 
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: replyId,
+            role: "assistant",
+            provider: activeEngine === "groq" ? "groq" : activeEngine === "chatgpt" ? "chatgpt" : "gemini",
+            model: speedMode === "fast" ? "Streaming Fast..." : "Verifying across AI engines...",
+            content: "",
+            speedMode,
+            timestamp: new Date().toISOString(),
+          },
+        ]);
+
         const res = await fetch("/api/v1/tutor/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             message: userMsg.content,
             previousInteractionId: useInteractionChain
@@ -723,8 +793,155 @@ export function TutorView({
             apiKeys: buildRuntimeApiKeys(),
             language: voiceLangRef.current.split("-")[0],
             depth,
+            speedMode,
+            stream: true,
           }),
         });
+
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as { error?: string };
+          setMessages((prev) => prev.filter((m) => m.id !== replyId));
+          setErrorBanner(errData.error || `Tutor request failed (HTTP ${res.status}).`);
+          setSpokenCaption("Ready — ask another question.");
+          return;
+        }
+
+        if (contentType.includes("text/event-stream") && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let sseBuffer = "";
+          let streamedText = "";
+          let finalPayload: {
+            provider?: TutorProviderTag;
+            model?: string;
+            enginesUsed?: string[];
+            exactValue?: string;
+            verifiedExact?: boolean;
+            keyMissing?: boolean;
+            requestedProvider?: "gemini" | "groq" | "chatgpt";
+            interactionId?: string;
+            reply?: string;
+            followUpQuestion?: string;
+            latencyMs?: number;
+            suggestedFollowUps?: string[];
+          } = {};
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            sseBuffer += decoder.decode(value, { stream: true });
+            const blocks = sseBuffer.split("\n\n");
+            sseBuffer = blocks.pop() || "";
+
+            for (const evtBlock of blocks) {
+              const dataLine = evtBlock
+                .split("\n")
+                .find((l) => l.startsWith("data:"));
+              if (!dataLine) continue;
+              try {
+                const evt = JSON.parse(dataLine.slice(5).trim()) as {
+                  type?: string;
+                  delta?: string;
+                  error?: string;
+                  provider?: TutorProviderTag;
+                  model?: string;
+                  enginesUsed?: string[];
+                  exactValue?: string;
+                  verifiedExact?: boolean;
+                  keyMissing?: boolean;
+                  requestedProvider?: "gemini" | "groq" | "chatgpt";
+                  interactionId?: string;
+                  reply?: string;
+                  followUpQuestion?: string;
+                  latencyMs?: number;
+                  suggestedFollowUps?: string[];
+                };
+
+                if (evt.type === "meta") {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === replyId
+                        ? {
+                            ...m,
+                            provider: evt.provider || m.provider,
+                            model: evt.model || m.model,
+                            exactValue: evt.exactValue,
+                            verifiedExact: evt.verifiedExact,
+                          }
+                        : m
+                    )
+                  );
+                } else if (evt.type === "delta" && evt.delta) {
+                  streamedText += evt.delta;
+                  const snapshot = streamedText;
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === replyId ? { ...m, content: snapshot } : m
+                    )
+                  );
+                } else if (evt.type === "done") {
+                  finalPayload = evt;
+                } else if (evt.type === "error") {
+                  setErrorBanner(evt.error || "Tutor response interrupted.");
+                }
+              } catch {
+                // ignore malformed SSE chunk
+              }
+            }
+          }
+
+          if (finalPayload.interactionId && useInteractionChain) {
+            setPreviousInteractionId(finalPayload.interactionId);
+          }
+
+          const rawReply = (finalPayload.reply || streamedText || "").trim();
+          const hasCheckIn = /\bcheck-in\s*:/i.test(rawReply);
+          const fullContent =
+            !hasCheckIn && finalPayload.followUpQuestion?.trim()
+              ? `${rawReply}\n\n**Check-in:** ${finalPayload.followUpQuestion.trim()}`
+              : rawReply;
+          const totalMs =
+            finalPayload.latencyMs ?? Math.round(performance.now() - reqStartedAt);
+
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === replyId
+                ? {
+                    ...m,
+                    provider: finalPayload.provider || m.provider || "adaptive-local",
+                    model: finalPayload.model || m.model,
+                    enginesUsed: finalPayload.enginesUsed,
+                    exactValue: finalPayload.exactValue ?? m.exactValue,
+                    verifiedExact: finalPayload.verifiedExact ?? m.verifiedExact,
+                    keyMissing: finalPayload.keyMissing,
+                    requestedProvider: finalPayload.requestedProvider,
+                    latencyMs: totalMs,
+                    suggestedFollowUps: finalPayload.suggestedFollowUps,
+                    content: fullContent || "Ready — ask a follow-up question.",
+                  }
+                : m
+            )
+          );
+
+          if (autoSpeak && fullContent) {
+            void speakText(fullContent, replyId);
+          } else {
+            const summary = stripMarkdownForSpeech(rawReply);
+            setSpokenCaption(summary.slice(0, 125) || "Response ready.");
+            setJustCompleted(true);
+            if (completionTimerRef.current !== null) {
+              window.clearTimeout(completionTimerRef.current);
+            }
+            completionTimerRef.current = window.setTimeout(() => {
+              setJustCompleted(false);
+            }, 1500);
+          }
+          return;
+        }
+
+        // Standard JSON fallback path
         const data = (await res.json()) as {
           provider?: TutorProviderTag;
           model?: string;
@@ -736,14 +953,10 @@ export function TutorView({
           interactionId?: string;
           reply?: string;
           followUpQuestion?: string;
+          latencyMs?: number;
+          suggestedFollowUps?: string[];
           error?: string;
         };
-
-        if (!res.ok) {
-          setErrorBanner(data.error || `Tutor request failed (HTTP ${res.status}).`);
-          setSpokenCaption("Ready — ask another question.");
-          return;
-        }
 
         if (data.interactionId && useInteractionChain) {
           setPreviousInteractionId(data.interactionId);
@@ -755,23 +968,26 @@ export function TutorView({
           !hasCheckIn && data.followUpQuestion?.trim()
             ? `${rawReply}\n\n**Check-in:** ${data.followUpQuestion.trim()}`
             : rawReply;
-        const replyId = `a-${Date.now()}`;
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: replyId,
-            role: "assistant",
-            provider: data.provider || "adaptive-local",
-            model: data.model,
-            enginesUsed: data.enginesUsed,
-            exactValue: data.exactValue,
-            verifiedExact: data.verifiedExact,
-            keyMissing: data.keyMissing,
-            requestedProvider: data.requestedProvider,
-            content: fullContent,
-            timestamp: new Date().toISOString(),
-          },
-        ]);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === replyId
+              ? {
+                  ...m,
+                  provider: data.provider || "adaptive-local",
+                  model: data.model,
+                  enginesUsed: data.enginesUsed,
+                  exactValue: data.exactValue,
+                  verifiedExact: data.verifiedExact,
+                  keyMissing: data.keyMissing,
+                  requestedProvider: data.requestedProvider,
+                  latencyMs:
+                    data.latencyMs ?? Math.round(performance.now() - reqStartedAt),
+                  suggestedFollowUps: data.suggestedFollowUps,
+                  content: fullContent,
+                }
+              : m
+          )
+        );
 
         if (autoSpeak) {
           void speakText(fullContent, replyId);
@@ -784,12 +1000,17 @@ export function TutorView({
           }
           completionTimerRef.current = window.setTimeout(() => {
             setJustCompleted(false);
-          }, 1800);
+          }, 1500);
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setMessages((prev) => prev.filter((m) => m.id !== replyId || m.content.trim().length > 0));
         setErrorBanner("Network error reaching /api/v1/tutor/chat.");
         setSpokenCaption("Connection issue — retry your question.");
       } finally {
+        chatAbortRef.current = null;
         setSending(false);
       }
     },
@@ -798,14 +1019,14 @@ export function TutorView({
       adaptationNotes,
       autoSpeak,
       buildRuntimeApiKeys,
-      geminiConfigured,
+      depth,
       messages,
       preferredProvider,
       previousInteractionId,
       sending,
       speakText,
+      speedMode,
       topicId,
-      depth,
       unlockAudioEngine,
     ]
   );
@@ -979,12 +1200,19 @@ export function TutorView({
         }
 
         setIsTranscribing(true);
-        setSpokenCaption("Understanding your voice...");
+        setSpokenCaption("Transcribing your voice...");
         const sttController = new AbortController();
-        const sttTimeout = window.setTimeout(() => sttController.abort(), 35000);
+        const sttTimeout = window.setTimeout(() => sttController.abort(), 14000);
         try {
+          const uploadExt = recordedType.includes("mp4")
+            ? "mp4"
+            : recordedType.includes("ogg")
+            ? "ogg"
+            : recordedType.includes("wav")
+            ? "wav"
+            : "webm";
           const form = new FormData();
-          form.append("audio", blob, "voice.webm");
+          form.append("audio", blob, `voice.${uploadExt}`);
           form.append("mimeType", recordedType);
           form.append("language", voiceLangRef.current);
           if (userKeys.groq.trim()) {
@@ -1072,9 +1300,9 @@ export function TutorView({
           const elapsed = now - micStartAtRef.current;
           const quietFor = now - lastVoiceAtRef.current;
           if (
-            (heardSpeechRef.current && quietFor > 1650 && elapsed > 1000) ||
-            (!heardSpeechRef.current && elapsed > 7500) ||
-            elapsed > 22000
+            (heardSpeechRef.current && quietFor > 1050 && elapsed > 850) ||
+            (!heardSpeechRef.current && elapsed > 6500) ||
+            elapsed > 20000
           ) {
             stopListening(true);
             return;
@@ -1347,6 +1575,13 @@ export function TutorView({
     ? "Completed • Ready"
     : "Standby • Ready";
 
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages]);
+
   return (
     <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden">
       {stageMode === "theater" && (
@@ -1389,7 +1624,7 @@ export function TutorView({
             <TutorMotionOrb
               state={orbState}
               amplitude={orbAmplitude}
-              size={260}
+              size={isCompactScreen ? 196 : 260}
               dark={dark}
               transparentStage={true}
               onClick={() => {
@@ -1413,7 +1648,7 @@ export function TutorView({
             <button
               type="button"
               onClick={() => void handleMicToggle()}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                 isListening
                   ? "border-[#38BDF8] bg-[#2563EB]/25 text-[#38BDF8]"
                   : "master-card-elevated hover:border-[#38BDF8]"
@@ -1427,12 +1662,12 @@ export function TutorView({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={`Ask about ${activeJourney?.subject || "your topic"}...`}
-              className="master-input min-w-[140px] flex-1 rounded-xl px-3.5 py-2.5 text-xs outline-none"
+              className="master-input min-h-[40px] min-w-[140px] flex-1 rounded-xl px-3.5 py-2 text-base sm:text-xs outline-none"
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
-              className="master-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold disabled:opacity-50"
+              className="master-btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
             >
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               Ask
@@ -1441,7 +1676,7 @@ export function TutorView({
               <button
                 type="button"
                 onClick={() => stopSpeaking(true)}
-                className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2.5 text-xs font-semibold text-rose-300"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-300"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
                 Stop Voice
@@ -1451,7 +1686,7 @@ export function TutorView({
                 <button
                   type="button"
                   onClick={() => void speakText(lastAssistantMsg.content, lastAssistantMsg.id)}
-                  className="master-card-elevated inline-flex items-center gap-1 rounded-xl px-3 py-2.5 text-xs font-semibold text-[#38BDF8]"
+                  className="master-card-elevated inline-flex min-h-[40px] items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold text-[#38BDF8]"
                 >
                   <Volume2 className="h-3.5 w-3.5" />
                   Replay Voice
@@ -1466,10 +1701,10 @@ export function TutorView({
       <section className="master-card master-cyber-panel overflow-hidden rounded-2xl">
         <div className="grid min-w-0 lg:grid-cols-12">
           {/* Integrated Motion Orb & Voice Dock */}
-          <div className="flex flex-col justify-between gap-4 border-b border-white/10 p-5 sm:p-6 lg:col-span-4 lg:border-b-0 lg:border-r">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+          <div className="flex flex-col justify-between gap-3.5 border-b border-white/10 p-4 sm:p-6 lg:col-span-4 lg:border-b-0 lg:border-r">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <div className="master-tutor-logo-glass flex h-9 w-9 shrink-0 items-center justify-center rounded-xl p-1.5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -1478,8 +1713,8 @@ export function TutorView({
                       className="h-full w-full object-contain"
                     />
                   </div>
-                  <div>
-                    <h2 className="font-display text-sm font-bold leading-tight">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm font-bold leading-tight truncate">
                       MASTER AI Tutor
                     </h2>
                     <div className="font-mono text-[10px] flex items-center gap-1.5" style={{ color: "var(--text-muted)" }}>
@@ -1497,7 +1732,33 @@ export function TutorView({
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSpeedMode((m) => (m === "fast" ? "consensus" : "fast"))
+                    }
+                    title={
+                      speedMode === "fast"
+                        ? "Fast Stream Mode (<1s) — Click to switch to 3-AI Consensus"
+                        : "3-AI Deep Consensus Mode — Click to switch to Fast Stream"
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold transition ${
+                      speedMode === "fast"
+                        ? "border-[#A3E635]/45 bg-[#A3E635]/12 text-[#A3E635]"
+                        : "border-[#38BDF8]/45 bg-[#38BDF8]/12 text-[#38BDF8]"
+                    }`}
+                  >
+                    {speedMode === "fast" ? (
+                      <>
+                        <Zap className="h-3 w-3" /> Fast
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="h-3 w-3" /> 3-AI Verify
+                      </>
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -1510,7 +1771,7 @@ export function TutorView({
                         : "border-white/15 bg-white/5 text-slate-300"
                     }`}
                   >
-                    {depth === "advanced" ? "Advanced • Exact" : "Concise"}
+                    {depth === "advanced" ? "Advanced" : "Concise"}
                   </button>
                   {onOpenSettings && (
                     <button
@@ -1543,11 +1804,11 @@ export function TutorView({
               </div>
 
               {stageMode === "split" && (
-                <div className="flex flex-col items-center gap-2 pt-1">
+                <div className="flex flex-col items-center gap-1.5 pt-1">
                   <TutorMotionOrb
                     state={orbState}
                     amplitude={orbAmplitude}
-                    size={216}
+                    size={isCompactScreen ? 150 : 216}
                     dark={dark}
                     transparentStage={true}
                     onClick={() => {
@@ -1567,7 +1828,7 @@ export function TutorView({
 
             {/* Single Unified Voice Control Template */}
             <div className="master-card-elevated rounded-2xl p-3 space-y-2.5 border border-[#38BDF8]/20">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${
                     orbState === "speaking" || orbState === "completed"
@@ -1598,6 +1859,22 @@ export function TutorView({
                     }`}
                   >
                     {autoSpeak ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    title={
+                      hdAudio
+                        ? "HD Studio Voice active (server synthesis) — click for Instant Voice (<50ms)"
+                        : "Instant Voice active (<50ms) — click for HD Studio TTS"
+                    }
+                    onClick={() => setHdAudio((h) => !h)}
+                    className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${
+                      hdAudio
+                        ? "bg-[#38BDF8]/15 text-[#38BDF8]"
+                        : "bg-[#56E2C5]/10 text-[#56E2C5]"
+                    }`}
+                  >
+                    {hdAudio ? "HD TTS" : "Instant"}
                   </button>
                   <button
                     type="button"
@@ -1641,7 +1918,7 @@ export function TutorView({
                     }
                   }}
                   disabled={!lastAssistantMsg}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                     isSpeaking || isSynthesizing
                       ? "border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
                       : "border-[#2563EB]/45 bg-[#2563EB]/20 text-[#38BDF8] hover:bg-[#2563EB]/30"
@@ -1661,7 +1938,7 @@ export function TutorView({
                   type="button"
                   onClick={() => void handleMicToggle()}
                   disabled={isTranscribing}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                     isListening
                       ? "border-[#38BDF8] bg-[#2563EB]/30 text-[#38BDF8]"
                       : "border-white/15 bg-white/5 hover:border-[#38BDF8]"
@@ -1684,176 +1961,245 @@ export function TutorView({
           </div>
 
           {/* Merged Conversation Panel inside the exact same glass layer */}
-          <div className="flex h-[520px] sm:h-[620px] min-w-0 flex-col lg:col-span-8">
-            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
-              {messages.map((m) => (
-                <div
-                  key={m.id}
-                  className={`flex gap-3 ${m.role === "user" ? "justify-end" : "justify-start"}`}
-                >
-                  {m.role === "assistant" && (
-                    <div className="master-tutor-logo-glass flex h-9 w-9 shrink-0 items-center justify-center rounded-xl p-1.5">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={dark ? "/ai-tutor-logo.png" : "/ai-tutor-logo-light.png"}
-                        alt="MASTER AI Tutor"
-                        className="h-full w-full object-contain"
-                      />
-                    </div>
-                  )}
-                <div
-                  className={`min-w-0 max-w-[85%] break-words rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 ${
-                    m.role === "user"
-                      ? "bg-[#2563EB] text-white text-xs leading-relaxed"
-                      : "master-card-elevated"
-                  }`}
-                >
-                  {m.role === "user" ? (
-                    <div>{m.content}</div>
-                  ) : (
-                    <>
-                      <FormattedMessage content={m.content} dark={dark} />
-                      {m.verifiedExact && m.exactValue && (
-                        <div className="mt-2.5 rounded-lg border border-[#56E2C5]/35 bg-[#56E2C5]/10 px-3 py-1.5 font-mono text-[11px] text-[#56E2C5]">
-                          <span className="font-bold uppercase tracking-wider mr-1.5">
-                            Exact Value Verified:
-                          </span>
-                          <span>{m.exactValue}</span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                    {m.provider && (
-                      <span className="opacity-70">
-                        Engine:{" "}
-                        {m.enginesUsed && m.enginesUsed.length >= 2
-                          ? `Verified Consensus (${m.enginesUsed.join(" + ")})`
-                          : m.provider === "gemini"
-                          ? `Google Gemini (${m.model || "Live"})`
-                          : m.provider === "groq"
-                          ? `Groq AI (${m.model || "GPT-OSS 120B"})`
-                          : m.provider === "chatgpt"
-                          ? `ChatGPT • OpenAI (${m.model || "GPT-4o"})`
-                          : m.verifiedExact
-                          ? "Deterministic Exact Solver"
-                          : "Offline Reference"}
-                      </span>
-                    )}
-                    {m.keyMissing && onOpenSettings && (
-                      <button
-                        type="button"
-                        onClick={onOpenSettings}
-                        className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/20"
-                      >
-                        Configure Key in Settings
-                      </button>
-                    )}
+          <div className="flex h-[460px] sm:h-[620px] min-w-0 flex-col lg:col-span-8">
+            <div ref={chatScrollRef} className="flex-1 space-y-4 overflow-y-auto p-3.5 sm:p-6">
+              {messages.map((m, mIdx) => {
+                const isLatestAssistant =
+                  m.role === "assistant" && mIdx === messages.length - 1;
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex gap-2.5 sm:gap-3 ${
+                      m.role === "user" ? "justify-end" : "justify-start"
+                    }`}
+                  >
                     {m.role === "assistant" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if ((isSpeaking || isSynthesizing) && activeSpokenId === m.id) {
-                            stopSpeaking(true);
-                          } else {
-                            void speakText(m.content, m.id);
-                          }
-                        }}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-                          (isSpeaking || isSynthesizing) && activeSpokenId === m.id
-                            ? "border-[#A3E635]/40 bg-[#A3E635]/15 text-[#A3E635]"
-                            : "master-card-elevated hover:border-[#38BDF8]"
-                        }`}
-                      >
-                        {(isSpeaking || isSynthesizing) && activeSpokenId === m.id ? (
-                          <>
-                            <Square className="h-2.5 w-2.5 fill-current" /> Stop
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="h-3 w-3" /> Listen
-                          </>
+                      <div className="master-tutor-logo-glass hidden xs:flex sm:flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl p-1.5">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={dark ? "/ai-tutor-logo.png" : "/ai-tutor-logo-light.png"}
+                          alt="MASTER AI Tutor"
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                    )}
+                    <div
+                      className={`min-w-0 max-w-[92%] sm:max-w-[85%] break-words rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 ${
+                        m.role === "user"
+                          ? "bg-[#2563EB] text-white text-[13px] sm:text-xs leading-relaxed"
+                          : "master-card-elevated"
+                      }`}
+                    >
+                      {m.role === "user" ? (
+                        <div>{m.content}</div>
+                      ) : (
+                        <>
+                          {m.content ? (
+                            <FormattedMessage content={m.content} dark={dark} />
+                          ) : (
+                            <div className="flex items-center gap-2 text-xs text-[#38BDF8]">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Generating exact verified answer...</span>
+                            </div>
+                          )}
+                          {m.verifiedExact && m.exactValue && (
+                            <div className="mt-2.5 rounded-lg border border-[#56E2C5]/35 bg-[#56E2C5]/10 px-3 py-1.5 font-mono text-[11px] text-[#56E2C5] overflow-x-auto">
+                              <span className="font-bold uppercase tracking-wider mr-1.5">
+                                Exact Value Verified:
+                              </span>
+                              <span>{m.exactValue}</span>
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {m.role === "assistant" &&
+                        isLatestAssistant &&
+                        !sending &&
+                        m.suggestedFollowUps &&
+                        m.suggestedFollowUps.length > 0 && (
+                          <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/10 pt-2">
+                            {m.suggestedFollowUps.map((chip) => (
+                              <button
+                                key={chip}
+                                type="button"
+                                onClick={() => void sendMessage(chip)}
+                                className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[10px] font-medium hover:border-[#56E2C5]/60 hover:text-[#56E2C5] transition"
+                              >
+                                {chip}
+                              </button>
+                            ))}
+                          </div>
                         )}
-                      </button>
+
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                        <div className="flex flex-wrap items-center gap-2 opacity-75">
+                          {m.provider && (
+                            <span>
+                              Engine:{" "}
+                              {m.enginesUsed && m.enginesUsed.length >= 2
+                                ? `Verified Consensus (${m.enginesUsed.join(" + ")})`
+                                : m.provider === "gemini"
+                                ? `Google Gemini (${m.model || "Live"})`
+                                : m.provider === "groq"
+                                ? `Groq AI (${m.model || "Fast LPU"})`
+                                : m.provider === "chatgpt"
+                                ? `ChatGPT • OpenAI (${m.model || "GPT-4o"})`
+                                : m.verifiedExact
+                                ? "Deterministic Exact Solver"
+                                : "Offline Reference"}
+                            </span>
+                          )}
+                          {typeof m.latencyMs === "number" && (
+                            <span className="rounded border border-white/15 px-1.5 py-0.2 font-mono text-[9px] text-[#A3E635]">
+                              {(m.latencyMs / 1000).toFixed(2)}s
+                            </span>
+                          )}
+                        </div>
+                        {m.keyMissing && onOpenSettings && (
+                          <button
+                            type="button"
+                            onClick={onOpenSettings}
+                            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/20"
+                          >
+                            Configure Key in Settings
+                          </button>
+                        )}
+                        {m.role === "assistant" && m.content && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMessage(m.id, m.content)}
+                              className="master-card-elevated inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium hover:border-[#38BDF8]"
+                              title="Copy response"
+                            >
+                              {copiedId === m.id ? (
+                                <>
+                                  <Check className="h-2.5 w-2.5 text-[#A3E635]" /> Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-2.5 w-2.5" /> Copy
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if ((isSpeaking || isSynthesizing) && activeSpokenId === m.id) {
+                                  stopSpeaking(true);
+                                } else {
+                                  void speakText(m.content, m.id);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                                (isSpeaking || isSynthesizing) && activeSpokenId === m.id
+                                  ? "border-[#A3E635]/40 bg-[#A3E635]/15 text-[#A3E635]"
+                                  : "master-card-elevated hover:border-[#38BDF8]"
+                              }`}
+                            >
+                              {(isSpeaking || isSynthesizing) && activeSpokenId === m.id ? (
+                                <>
+                                  <Square className="h-2.5 w-2.5 fill-current" /> Stop
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 className="h-3 w-3" /> Listen
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {m.role === "user" && (
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-700 text-white">
+                        <User className="h-4 w-4" />
+                      </div>
                     )}
                   </div>
-                </div>
-                {m.role === "user" && (
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-700 text-white">
-                    <User className="h-4 w-4" />
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {errorBanner && (
-            <div className="mx-4 mb-2 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{errorBanner}</span>
+                );
+              })}
             </div>
-          )}
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendMessage(input);
-            }}
-            className="flex gap-2 border-t border-slate-800/40 p-4"
-          >
-            <button
-              type="button"
-              onClick={() => void handleMicToggle()}
-              disabled={isTranscribing}
-              aria-label={isListening ? "Stop and send voice input" : "Ask by voice"}
-              title={isListening ? "Click to finish & send voice" : "Speak your question or command"}
-              className={`rounded-xl border px-3 py-2.5 text-xs transition ${
-                isListening
-                  ? "border-sky-400 bg-sky-500/20 text-sky-300 animate-pulse"
-                  : dark
-                  ? "border-slate-700 bg-slate-950 text-slate-300 hover:border-sky-400"
-                  : "border-slate-300 bg-white text-slate-700 hover:border-sky-500"
-              } disabled:opacity-50`}
+            {errorBanner && (
+              <div className="mx-3.5 sm:mx-4 mb-2 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{errorBanner}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendMessage(input);
+              }}
+              className="flex items-center gap-2 border-t border-slate-800/40 p-3 sm:p-4"
             >
-              {isTranscribing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : isListening ? (
-                <MicOff className="h-4 w-4" />
+              <button
+                type="button"
+                onClick={() => void handleMicToggle()}
+                disabled={isTranscribing}
+                aria-label={isListening ? "Stop and send voice input" : "Ask by voice"}
+                title={isListening ? "Click to finish & send voice" : "Speak your question or command"}
+                className={`min-h-[42px] shrink-0 rounded-xl border px-3 py-2 text-xs transition ${
+                  isListening
+                    ? "border-sky-400 bg-sky-500/20 text-sky-300 animate-pulse"
+                    : dark
+                    ? "border-slate-700 bg-slate-950 text-slate-300 hover:border-sky-400"
+                    : "border-slate-300 bg-white text-slate-700 hover:border-sky-500"
+                } disabled:opacity-50`}
+              >
+                {isTranscribing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : isListening ? (
+                  <MicOff className="h-4 w-4" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
+              </button>
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={
+                  isListening
+                    ? "Listening... speak clearly"
+                    : isTranscribing
+                    ? "Transcribing voice..."
+                    : `Ask ${
+                        preferredProvider === "groq"
+                          ? "Groq AI"
+                          : preferredProvider === "chatgpt"
+                          ? "ChatGPT"
+                          : "MASTER AI"
+                      } or speak...`
+                }
+                className="master-input min-h-[42px] min-w-0 flex-1 rounded-xl px-3 sm:px-4 py-2 text-base sm:text-xs outline-none"
+              />
+              {sending ? (
+                <button
+                  type="button"
+                  onClick={stopGeneration}
+                  className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-300"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  Stop
+                </button>
               ) : (
-                <Mic className="h-4 w-4" />
+                <button
+                  type="submit"
+                  disabled={!input.trim()}
+                  className="master-btn-primary inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50"
+                >
+                  <Send className="h-4 w-4" />
+                  <span className="hidden xs:inline sm:inline">Send</span>
+                </button>
               )}
-            </button>
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={
-                isListening
-                  ? "Listening to your voice... click mic or pause to send"
-                  : isTranscribing
-                  ? "Transcribing your voice..."
-                  : `Ask ${
-                      preferredProvider === "groq"
-                        ? "Groq AI"
-                        : preferredProvider === "chatgpt"
-                        ? "ChatGPT"
-                        : "MASTER AI"
-                    } a question or use mic...`
-              }
-              className="master-input min-w-0 flex-1 rounded-xl px-3 sm:px-4 py-2.5 text-xs outline-none"
-            />
-            <button
-              type="submit"
-              disabled={sending || !input.trim()}
-              className="master-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-50"
-            >
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              Send
-            </button>
-          </form>
+            </form>
+          </div>
         </div>
-      </div>
-    </section>
-  </div>
+      </section>
+    </div>
   );
 }

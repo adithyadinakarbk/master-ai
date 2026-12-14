@@ -7,13 +7,18 @@ import {
   Bell,
   Bot,
   GraduationCap,
+  KeyRound,
   LayoutDashboard,
   Library,
   Loader2,
+  LogIn,
+  LogOut,
   Menu,
   Moon,
   Search,
   Settings,
+  Share2,
+  ShieldCheck,
   Sun,
   Target,
   User,
@@ -85,6 +90,17 @@ interface JourneysPayload {
   journeys: LearningJourney[];
 }
 
+interface AuthSessionState {
+  authenticated: boolean;
+  pinProtected: boolean;
+  user: {
+    name: string;
+    email: string;
+    role: "learner" | "guest" | "admin";
+    level: string;
+  };
+}
+
 interface ExamsPayload {
   exams: ExamGoalSummary[];
   attempts: MockExamAttempt[];
@@ -133,11 +149,20 @@ export function MasterAiWorkspace() {
   >(undefined);
   const [examRefreshToken, setExamRefreshToken] = useState(0);
 
-  // Top bar interactive menus (Search, Notifications, Profile)
+  // Top bar interactive menus (Search, Notifications, Profile) & User Access Session
   const [searchQuery, setSearchQuery] = useState("");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [alwaysOnVoice, setAlwaysOnVoice] = useState(true);
+  const [authState, setAuthState] = useState<AuthSessionState | null>(null);
+  const [accessModalOpen, setAccessModalOpen] = useState(false);
+  const [authNameInput, setAuthNameInput] = useState("");
+  const [authEmailInput, setAuthEmailInput] = useState("");
+  const [authPinInput, setAuthPinInput] = useState("");
+  const [authLevelInput, setAuthLevelInput] = useState<AcademicLevelId>("btech");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
 
   useEffect(() => {
     const syncVoiceState = () => {
@@ -186,16 +211,18 @@ export function MasterAiWorkspace() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [hRes, tRes, jRes, eRes] = await Promise.all([
+      const [hRes, tRes, jRes, eRes, aRes] = await Promise.all([
         fetch("/api/v1/health"),
         fetch("/api/v1/templates"),
         fetch("/api/v1/journeys"),
         fetch("/api/v1/exams"),
+        fetch("/api/v1/auth"),
       ]);
       const hJson = (await hRes.json()) as HealthPayload;
       const tJson = (await tRes.json()) as { templates: TemplateSummary[] };
       const jJson = (await jRes.json()) as JourneysPayload;
       const eJson = (await eRes.json()) as ExamsPayload;
+      const aJson = aRes.ok ? ((await aRes.json()) as AuthSessionState) : null;
 
       setHealth(hJson);
       setTemplates(tJson.templates || []);
@@ -204,6 +231,12 @@ export function MasterAiWorkspace() {
         exams: eJson.exams || [],
         attempts: eJson.attempts || [],
       });
+      if (aJson) {
+        setAuthState(aJson);
+        if (!authNameInput) {
+          setAuthNameInput(aJson.user?.name || jJson.learnerName || "");
+        }
+      }
       setSelectedJourneyId((prev) =>
         prev && jJson.journeys.some((j) => j.id === prev)
           ? prev
@@ -213,7 +246,56 @@ export function MasterAiWorkspace() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [authNameInput]);
+
+  async function handleUserAccess(mode: "login" | "guest") {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const res = await fetch("/api/v1/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: mode,
+          name: authNameInput.trim() || (mode === "guest" ? "Guest Learner" : "Learner"),
+          email: authEmailInput.trim(),
+          level: authLevelInput,
+          pin: authPinInput.trim(),
+        }),
+      });
+      const data = (await res.json()) as AuthSessionState & { error?: string };
+      if (!res.ok) {
+        setAuthError(data.error || "Unable to verify access.");
+        return;
+      }
+      setAuthState(data);
+      setAuthPinInput("");
+      setAccessModalOpen(false);
+      await loadAll();
+    } catch {
+      setAuthError("Network error while creating learner access session.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleUserSignOut() {
+    setProfileMenuOpen(false);
+    await fetch("/api/v1/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "logout" }),
+    }).catch(() => {});
+    await loadAll();
+  }
+
+  function handleCopyShareLink() {
+    if (typeof window === "undefined" || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(window.location.origin).then(() => {
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1800);
+    });
+  }
 
   useEffect(() => {
     void loadAll();
@@ -392,7 +474,7 @@ export function MasterAiWorkspace() {
 
   return (
     <div
-      className="relative flex min-h-screen w-full max-w-full flex-col overflow-x-hidden transition-colors"
+      className="relative flex min-h-[100dvh] w-full max-w-full flex-col overflow-x-hidden transition-colors"
       style={{
         color: "var(--text-primary)",
       }}
@@ -536,7 +618,7 @@ export function MasterAiWorkspace() {
 
           {/* Center: Clean Horizontal Template Navigation */}
           <nav
-            className="hidden lg:flex items-center gap-6"
+            className="hidden lg:flex items-center gap-4 xl:gap-5 px-2 min-w-0"
             aria-label="Primary Navigation"
           >
             {NAV_ITEMS.map((item) => {
@@ -559,9 +641,9 @@ export function MasterAiWorkspace() {
             })}
           </nav>
 
-          {/* Right: Search, Female Voice Toggle, Alerts, Profile, Theme, CTA */}
+          {/* Right: Search, Voice Toggle, Alerts, Profile, Theme, CTA */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="relative hidden xl:block w-48">
+            <div className="relative hidden xl:block w-40 2xl:w-48">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#56E2C5]" />
               <input
                 type="text"
@@ -572,7 +654,7 @@ export function MasterAiWorkspace() {
                 className="master-input w-full rounded-md pl-8 pr-2.5 py-1.5 text-[11px]"
               />
               {searchResults.length > 0 && (
-                <div className="master-card absolute left-0 right-0 mt-1.5 w-64 rounded-lg p-1.5 shadow-xl z-40">
+                <div className="master-glass-readable absolute left-0 right-0 mt-1.5 w-64 rounded-lg p-1.5 shadow-2xl z-50">
                   {searchResults.map((hit) => (
                     <button
                       key={hit.id}
@@ -627,7 +709,7 @@ export function MasterAiWorkspace() {
                 )}
               </button>
               {notificationsOpen && (
-                <div className="master-card absolute right-0 mt-2 w-72 rounded-lg p-3 shadow-xl z-40 space-y-2">
+                <div className="master-glass-readable fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] max-w-72 rounded-lg p-3 shadow-2xl z-50 space-y-2">
                   <div className="text-xs font-bold">Study Alerts</div>
                   {notifications.length === 0 ? (
                     <div className="text-xs" style={{ color: "var(--text-muted)" }}>
@@ -649,7 +731,7 @@ export function MasterAiWorkspace() {
               )}
             </div>
 
-            {/* Profile Menu */}
+            {/* Profile & User Access Menu */}
             <div className="relative">
               <button
                 type="button"
@@ -657,16 +739,48 @@ export function MasterAiWorkspace() {
                   setProfileMenuOpen((v) => !v);
                   setNotificationsOpen(false);
                 }}
-                aria-label="Learner profile menu"
+                aria-label="Learner access and profile menu"
                 className="master-card-elevated inline-flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[11px] font-medium"
               >
                 <User className="h-3.5 w-3.5 text-[#56E2C5]" />
+                {authState?.authenticated && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#A3E635]" title="Signed session active" />
+                )}
                 <span className="hidden 2xl:inline max-w-[90px] truncate">
-                  {journeysData?.learnerName || "Learner"}
+                  {authState?.user?.name || journeysData?.learnerName || "Learner"}
                 </span>
               </button>
               {profileMenuOpen && (
-                <div className="master-card absolute right-0 mt-2 w-48 rounded-lg p-1.5 shadow-xl z-40">
+                <div className="master-glass-readable fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] max-w-60 rounded-lg p-1.5 shadow-2xl z-50 space-y-0.5">
+                  <div className="px-3 py-2 border-b border-white/10">
+                    <div className="text-xs font-bold truncate">
+                      {authState?.user?.name || journeysData?.learnerName || "Learner"}
+                    </div>
+                    <div className="font-mono text-[10px] text-[#56E2C5]">
+                      {authState?.authenticated
+                        ? `SIGNED IN (${authState.user.role.toUpperCase()})`
+                        : "OPEN WORKSPACE ACCESS"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setAccessModalOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs hover:bg-[#56E2C5]/15"
+                  >
+                    <LogIn className="h-3.5 w-3.5 text-[#56E2C5]" />
+                    {authState?.authenticated ? "Switch Learner Account" : "Sign In / Learner Access"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyShareLink}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs hover:bg-[#56E2C5]/15"
+                  >
+                    <Share2 className="h-3.5 w-3.5 text-[#38BDF8]" />
+                    {shareCopied ? "Access Link Copied!" : "Copy Access Link"}
+                  </button>
                   <button
                     type="button"
                     onClick={() => navigateTo("progress")}
@@ -683,6 +797,16 @@ export function MasterAiWorkspace() {
                     <Settings className="h-3.5 w-3.5" />
                     Profile &amp; Settings
                   </button>
+                  {authState?.authenticated && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUserSignOut()}
+                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs text-rose-300 hover:bg-rose-500/15"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      Sign Out
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -713,8 +837,122 @@ export function MasterAiWorkspace() {
         </div>
       </header>
 
+      {/* User Access Sign-In / Switch Learner Modal (or Required PIN Gate when PIN-locked) */}
+      {(accessModalOpen || (authState?.pinProtected && !authState.authenticated)) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <div className="master-card w-full max-w-md rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#56E2C5]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  HMAC-SHA256 Signed User Access
+                </div>
+                <h2 className="mt-1 font-display text-lg font-bold">
+                  {authState?.pinProtected && !authState.authenticated
+                    ? "Enter Workspace Access PIN"
+                    : "Learner Access & Profile"}
+                </h2>
+              </div>
+              {!(authState?.pinProtected && !authState.authenticated) && (
+                <button
+                  type="button"
+                  onClick={() => setAccessModalOpen(false)}
+                  aria-label="Close user access modal"
+                  className="rounded-lg p-1.5 hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
+                  Your Name
+                </label>
+                <input
+                  type="text"
+                  value={authNameInput}
+                  onChange={(e) => setAuthNameInput(e.target.value)}
+                  placeholder="Enter your name"
+                  className="master-input w-full rounded-xl px-3.5 py-2.5 text-base sm:text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
+                  Email (Optional)
+                </label>
+                <input
+                  type="email"
+                  value={authEmailInput}
+                  onChange={(e) => setAuthEmailInput(e.target.value)}
+                  placeholder="student@university.edu"
+                  className="master-input w-full rounded-xl px-3.5 py-2.5 text-base sm:text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
+                  Academic Track
+                </label>
+                <select
+                  value={authLevelInput}
+                  onChange={(e) => setAuthLevelInput(e.target.value as AcademicLevelId)}
+                  className="master-input w-full rounded-xl px-3.5 py-2.5 text-base sm:text-xs"
+                >
+                  {ACADEMIC_BANDS.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title} ({b.shortLabel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {authState?.pinProtected && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-amber-300">
+                    Workspace Access PIN Required
+                  </label>
+                  <input
+                    type="password"
+                    value={authPinInput}
+                    onChange={(e) => setAuthPinInput(e.target.value)}
+                    placeholder="Enter workspace PIN"
+                    className="master-input w-full rounded-xl px-3.5 py-2.5 text-base sm:text-xs"
+                  />
+                </div>
+              )}
+            </div>
+
+            {authError && (
+              <p className="text-xs font-medium text-rose-400">{authError}</p>
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => void handleUserAccess("login")}
+                className="master-btn-primary inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-50"
+              >
+                {authBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+                Activate Access
+              </button>
+              {!authState?.pinProtected && (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleUserAccess("guest")}
+                  className="master-card-elevated rounded-xl px-4 py-2.5 text-xs font-semibold hover:border-[#56E2C5]"
+                >
+                  Guest Pass
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Main Workspace Canvas */}
-      <main className="relative z-10 mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-8 min-w-0">
+      <main className="relative z-10 mx-auto w-full max-w-[1380px] flex-1 px-3 sm:px-8 pt-4 pb-24 lg:py-6 min-w-0">
           {loading || !journeysData ? (
             <div className="flex flex-col items-center justify-center py-28 gap-3">
               <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
@@ -877,13 +1115,49 @@ export function MasterAiWorkspace() {
                   geminiConfigured={Boolean(health?.aiMode.geminiConfigured)}
                   geminiModel={health?.aiMode.model}
                   providers={health?.aiMode.providers || []}
+                  pinProtected={Boolean(authState?.pinProtected)}
                   onToggleTheme={() => setDark((d) => !d)}
                   onProfileSaved={loadAll}
+                  onOpenUserAccess={() => setAccessModalOpen(true)}
                 />
               )}
             </div>
           )}
         </main>
+
+      {/* Mobile Bottom Dock Navigation for Ergonomic Phone Access */}
+      <nav
+        aria-label="Mobile Quick Navigation"
+        className="mobile-bottom-dock master-glass-header fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-white/15 px-2 pt-2 lg:hidden"
+      >
+        {(
+          [
+            { id: "dashboard", label: "Home", icon: LayoutDashboard },
+            { id: "tutor", label: "AI Tutor", icon: Bot },
+            { id: "mastery", label: "Mastery", icon: Target },
+            { id: "exams", label: "Exams", icon: GraduationCap },
+            { id: "library", label: "Courses", icon: Library },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigateTo(item.id)}
+              className={`flex min-w-[54px] flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-[10px] font-medium transition ${
+                active
+                  ? "bg-[#56E2C5]/15 text-[#56E2C5]"
+                  : "text-[#9AA6B2] hover:text-white"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

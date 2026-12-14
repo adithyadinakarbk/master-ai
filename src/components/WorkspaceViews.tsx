@@ -789,8 +789,10 @@ export function ProfileSettingsView({
   geminiConfigured = false,
   geminiModel,
   providers,
+  pinProtected = false,
   onToggleTheme,
   onProfileSaved,
+  onOpenUserAccess,
 }: {
   learnerName: string;
   dailyGoalMinutes: number;
@@ -798,13 +800,18 @@ export function ProfileSettingsView({
   geminiConfigured?: boolean;
   geminiModel?: string;
   providers: ProviderAvailability[];
+  pinProtected?: boolean;
   onToggleTheme: () => void;
   onProfileSaved: () => Promise<void>;
+  onOpenUserAccess?: () => void;
 }) {
   const [nameInput, setNameInput] = useState(learnerName);
   const [goalInput, setGoalInput] = useState(dailyGoalMinutes);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [accessPinDraft, setAccessPinDraft] = useState("");
+  const [accessLockStatus, setAccessLockStatus] = useState<string | null>(null);
+  const [accessLockBusy, setAccessLockBusy] = useState(false);
 
   // Voice & AI Engine Preferences (moved from AI Tutor panel into Settings)
   const [masterVoiceId, setMasterVoiceId] = useState<MasterAiVoiceId>("Kore");
@@ -1133,6 +1140,50 @@ export function ProfileSettingsView({
       setKeyVerifyNote("Could not verify provider endpoints.");
     } finally {
       setVerifyingKeys(false);
+    }
+  }
+
+  async function handleSetWorkspacePin() {
+    if (accessPinDraft.trim().length < 4) {
+      setAccessLockStatus("Access PIN must be at least 4 characters.");
+      return;
+    }
+    setAccessLockBusy(true);
+    setAccessLockStatus(null);
+    try {
+      const res = await fetch("/api/v1/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set-pin", pin: accessPinDraft.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAccessLockStatus(data.error || "Unable to enable workspace PIN lock.");
+        return;
+      }
+      setAccessPinDraft("");
+      setAccessLockStatus("Workspace Access PIN enabled cleanly.");
+      await onProfileSaved();
+    } finally {
+      setAccessLockBusy(false);
+    }
+  }
+
+  async function handleClearWorkspacePin() {
+    setAccessLockBusy(true);
+    setAccessLockStatus(null);
+    try {
+      const res = await fetch("/api/v1/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "clear-pin" }),
+      });
+      if (res.ok) {
+        setAccessLockStatus("Workspace opened for direct learner & guest access.");
+        await onProfileSaved();
+      }
+    } finally {
+      setAccessLockBusy(false);
     }
   }
 
@@ -1739,6 +1790,59 @@ export function ProfileSettingsView({
               <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
                 Active WAF inspecting URIs, payloads, CSRF origins, CSP headers, and API rate limits.
               </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+              <div>
+                <div className="text-xs font-bold flex items-center gap-1.5">
+                  <KeyRound className="h-3.5 w-3.5 text-[#56E2C5]" />
+                  User Access Control ({pinProtected ? "PIN Protected" : "Open Multi-User Access"})
+                </div>
+                <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Share access with learners directly or set an optional workspace PIN.
+                </p>
+              </div>
+              {onOpenUserAccess && (
+                <button
+                  type="button"
+                  onClick={onOpenUserAccess}
+                  className="master-card-elevated rounded-lg px-2.5 py-1 text-[11px] font-semibold hover:border-[#56E2C5]"
+                >
+                  Open Access Card
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="password"
+                value={accessPinDraft}
+                onChange={(e) => setAccessPinDraft(e.target.value)}
+                placeholder="Optional Workspace PIN (4+ chars)"
+                className="master-input min-w-[160px] flex-1 rounded-lg px-3 py-1.5 text-base sm:text-xs"
+              />
+              <button
+                type="button"
+                disabled={accessLockBusy}
+                onClick={() => void handleSetWorkspacePin()}
+                className="master-btn-primary rounded-lg px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+              >
+                Enable PIN Lock
+              </button>
+              {pinProtected && (
+                <button
+                  type="button"
+                  disabled={accessLockBusy}
+                  onClick={() => void handleClearWorkspacePin()}
+                  className="master-card-elevated rounded-lg px-3 py-1.5 text-[11px] font-semibold text-amber-300"
+                >
+                  Open Access
+                </button>
+              )}
+            </div>
+
+            {accessLockStatus && (
+              <p className="text-[11px] text-[#56E2C5]">{accessLockStatus}</p>
             )}
           </section>
         </div>

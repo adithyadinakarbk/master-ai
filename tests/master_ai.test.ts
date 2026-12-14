@@ -29,6 +29,14 @@ import {
   stripMarkdownForSpeech,
 } from "../src/lib/maleVoice.ts";
 import { normalizeAudioMimeType, parseVoiceCommand } from "../src/lib/voiceCommands.ts";
+import {
+  checkAuthBruteForce,
+  inspectIncomingRequest,
+  recordAuthFailure,
+  resetFirewallStateForTests,
+  signAuthSessionToken,
+  verifyAuthSessionToken,
+} from "../src/lib/securityFirewall.ts";
 import type { TopicNode } from "../src/lib/types.ts";
 
 describe("MASTER AI — Preset Templates & Topological Sort", () => {
@@ -380,5 +388,43 @@ describe("MASTER AI — Evidence-Based Mastery & Shared Exam Intelligence", () =
     assert.equal(tutorExact.verifiedExact, true);
     assert.equal(tutorExact.exactValue, "8");
     assert.match(tutorExact.reply, /\*\*8\*\*/);
+  });
+
+  it("signs/verifies HMAC learner sessions and blocks brute-force, SSRF, and injection probes", () => {
+    resetFirewallStateForTests();
+    const token = signAuthSessionToken({
+      name: "Adi",
+      email: "adi@masterai.edu",
+      role: "learner",
+      level: "btech",
+    });
+    const verified = verifyAuthSessionToken(token);
+    assert.ok(verified);
+    assert.equal(verified?.name, "Adi");
+    assert.equal(verified?.role, "learner");
+    assert.equal(verifyAuthSessionToken(`${token}tampered`), null);
+
+    // Brute-force lockout after 6 failures
+    for (let i = 0; i < 5; i += 1) {
+      const res = recordAuthFailure("10.0.0.5", "auth");
+      assert.equal(res.locked, false);
+    }
+    const sixth = recordAuthFailure("10.0.0.5", "auth");
+    assert.equal(sixth.locked, true);
+    assert.equal(checkAuthBruteForce("10.0.0.5", "auth").allowed, false);
+
+    // SSRF & traversal blocks
+    const ssrf = inspectIncomingRequest({
+      method: "GET",
+      pathname: "/api/v1/health",
+      search: "?url=http://169.254.169.254/latest/meta-data",
+      userAgent: "Mozilla/5.0",
+      origin: null,
+      host: "localhost:3000",
+      contentLength: 0,
+      clientIp: "10.0.0.8",
+    });
+    assert.equal(ssrf.allowed, false);
+    assert.equal(ssrf.status, 403);
   });
 });

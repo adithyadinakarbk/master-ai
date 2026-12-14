@@ -20,7 +20,9 @@ const SUPERSCRIPT_DIGITS: Record<string, string> = {
 
 function toReadableMathExpression(raw: string): string {
   let text = raw
-    .replace(/\\text\{([^{}]*)\}/g, "$1")
+    .replace(/[\u202f\u2009\u200a\u200b\u00a0]/g, " ")
+    .replace(/\u2011/g, "-")
+    .replace(/\\text\{([^{}]*)\}/g, " $1 ")
     .replace(/\\mathrm\{([^{}]*)\}/g, "$1")
     .replace(/\\mathbf\{([^{}]*)\}/g, "$1")
     .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
@@ -28,6 +30,10 @@ function toReadableMathExpression(raw: string): string {
     .replace(/\\(?:le|leq)\b/g, " ≤ ")
     .replace(/\\(?:neq|ne)\b/g, " ≠ ")
     .replace(/\\approx\b/g, " ≈ ")
+    .replace(/\\equiv\b/g, " ≡ ")
+    .replace(/\\(?:neg|lnot)\b/g, "¬")
+    .replace(/\\(?:land|wedge)\b/g, " ∧ ")
+    .replace(/\\(?:lor|vee)\b/g, " ∨ ")
     .replace(/\\cdot\b/g, " · ")
     .replace(/\\times\b/g, " × ")
     .replace(/\\div\b/g, " ÷ ")
@@ -45,7 +51,6 @@ function toReadableMathExpression(raw: string): string {
     .replace(/\\left|\\right/g, "")
     .replace(/\\\\(?:\[\d+(?:pt|px|em)\])?/g, "\n");
 
-  // Flatten simple subscripts like D_{x}, x_{1} before resolving nested \frac{...}{...}
   text = text.replace(/_\{([^{}]+)\}/g, "_$1");
   for (let pass = 0; pass < 3; pass++) {
     text = text
@@ -56,11 +61,10 @@ function toReadableMathExpression(raw: string): string {
 
   text = text.replace(/\^\{([0-9n+-]+)\}|\^([0-9n])/g, (_m, g1?: string, g2?: string) => {
     const seq = g1 || g2 || "";
-    const mapped = seq
+    return seq
       .split("")
       .map((ch) => SUPERSCRIPT_DIGITS[ch] || ch)
       .join("");
-    return mapped;
   });
 
   return text
@@ -69,12 +73,39 @@ function toReadableMathExpression(raw: string): string {
     .trim();
 }
 
+function replaceDelimitedMathSafely(
+  input: string,
+  pattern: RegExp,
+  extractor: (...args: string[]) => string
+): string {
+  return input.replace(pattern, (...fullArgs) => {
+    const matchStr = fullArgs[0] as string;
+    const offset = fullArgs[fullArgs.length - 2] as number;
+    const source = fullArgs[fullArgs.length - 1] as string;
+    const expr = toReadableMathExpression(extractor(...fullArgs));
+    if (!expr) return "";
+
+    const prevChar = offset > 0 ? source[offset - 1] : "";
+    const nextChar =
+      offset + matchStr.length < source.length
+        ? source[offset + matchStr.length]
+        : "";
+
+    const needsLeadSpace = Boolean(prevChar && /[A-Za-z0-9]/.test(prevChar));
+    const needsTrailSpace = Boolean(nextChar && /[A-Za-z0-9]/.test(nextChar));
+    return `${needsLeadSpace ? " " : ""}${expr}${needsTrailSpace ? " " : ""}`;
+  });
+}
+
 /**
- * Converts any LaTeX display math (\[...\], $$...$$, \begin{cases}...\end{cases})
- * and inline math (\(...\), $...$) into clean human-readable lines & formula blocks.
+ * Converts any LaTeX display/inline math and thin Unicode spaces into clean
+ * readable Markdown tables, formula cards, and properly spaced symbols.
  */
 function normalizeReadableTutorMarkdown(raw: string): string {
-  let out = raw;
+  let out = raw
+    .replace(/[\u202f\u2009\u200a\u200b\u00a0]/g, " ")
+    .replace(/\u2011/g, "-")
+    .replace(/\r\n/g, "\n");
 
   // Render piecewise \begin{cases}...\end{cases} as clear structured bullet lines
   out = out.replace(
@@ -101,17 +132,17 @@ function normalizeReadableTutorMarkdown(raw: string): string {
     return `\n$$FORMULA_START$$\n${inner}\n$$FORMULA_END$$\n`;
   });
 
-  // Convert inline \(...\) and single-dollar inline math $...$ (ignoring currency like $100)
-  out = out.replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner: string) =>
-    toReadableMathExpression(inner)
-  );
-  out = out.replace(/\$(?!\d+(?:\.\d+)?\b)([^$\n]+)\$/g, (_m, inner: string) =>
-    toReadableMathExpression(inner)
+  // Convert inline \(...\) and single-dollar inline math $...$ while preserving surrounding word spaces
+  out = replaceDelimitedMathSafely(out, /\\\(([\s\S]*?)\\\)/g, (_m, inner) => inner);
+  out = replaceDelimitedMathSafely(
+    out,
+    /\$(?!\d+(?:\.\d+)?\b)([^$\n]+)\$/g,
+    (_m, inner) => inner
   );
 
   // Clean stray raw TeX tokens outside delimiters as well
   out = out
-    .replace(/\\text\{([^{}]*)\}/g, "$1")
+    .replace(/\\text\{([^{}]*)\}/g, " $1 ")
     .replace(/_\{([^{}]+)\}/g, "_$1")
     .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
     .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
@@ -120,6 +151,10 @@ function normalizeReadableTutorMarkdown(raw: string): string {
     .replace(/\\(?:le|leq)\b/g, " ≤ ")
     .replace(/\\(?:neq|ne)\b/g, " ≠ ")
     .replace(/\\approx\b/g, " ≈ ")
+    .replace(/\\equiv\b/g, " ≡ ")
+    .replace(/\\(?:neg|lnot)\b/g, "¬")
+    .replace(/\\(?:land|wedge)\b/g, " ∧ ")
+    .replace(/\\(?:lor|vee)\b/g, " ∨ ")
     .replace(/\\pm\b/g, " ± ")
     .replace(/\\Delta\b/g, "Δ")
     .replace(/\\cdot\b/g, " · ")
@@ -131,10 +166,6 @@ function normalizeReadableTutorMarkdown(raw: string): string {
   return out;
 }
 
-/**
- * Safely renders basic markdown (**bold**, *italic*, `inline code`, fenced ```code``` blocks,
- * readable math formulas, and bullet lines) into React elements without dangerouslySetInnerHTML.
- */
 function renderCodeAndPlain(text: string, dark: boolean, keyPrefix: string): React.ReactNode[] {
   const parts = text.split(/(`[^`]+`)/g);
   return parts.map((chunk, i) => {
@@ -143,7 +174,7 @@ function renderCodeAndPlain(text: string, dark: boolean, keyPrefix: string): Rea
         <code
           key={`${keyPrefix}-${i}`}
           className={`rounded px-1.5 py-0.5 font-mono text-[11px] ${
-            dark ? "bg-slate-800 text-cyan-300" : "bg-slate-200 text-indigo-700"
+            dark ? "bg-slate-800/90 text-cyan-300" : "bg-slate-200 text-indigo-700"
           }`}
         >
           {chunk.slice(1, -1)}
@@ -176,7 +207,7 @@ function renderInline(text: string, dark: boolean): React.ReactNode[] {
         <code
           key={idx}
           className={`rounded px-1.5 py-0.5 font-mono text-[11px] ${
-            dark ? "bg-slate-800 text-cyan-300" : "bg-slate-200 text-indigo-700"
+            dark ? "bg-slate-800/90 text-cyan-300" : "bg-slate-200 text-indigo-700"
           }`}
         >
           {part.slice(1, -1)}
@@ -185,6 +216,65 @@ function renderInline(text: string, dark: boolean): React.ReactNode[] {
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });
+}
+
+function isPipeTableRow(line: string): boolean {
+  const t = line.trim();
+  return t.startsWith("|") && t.endsWith("|") && t.length >= 3 && t.includes("|");
+}
+
+function isPipeSeparatorRow(line: string): boolean {
+  const t = line.trim();
+  return /^\|[\s:|-]+\|$/.test(t) && t.includes("-");
+}
+
+function parsePipeCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+type LineBlockSegment =
+  | { kind: "line"; line: string }
+  | { kind: "table"; headers: string[]; rows: string[][] };
+
+function groupTablesAndLines(block: string): LineBlockSegment[] {
+  const lines = block.split("\n");
+  const segments: LineBlockSegment[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    if (isPipeTableRow(lines[i])) {
+      const tableLines: string[] = [];
+      while (i < lines.length && isPipeTableRow(lines[i])) {
+        tableLines.push(lines[i]);
+        i += 1;
+      }
+
+      if (tableLines.length >= 2) {
+        const headers = parsePipeCells(tableLines[0]);
+        const bodyStart = isPipeSeparatorRow(tableLines[1]) ? 2 : 1;
+        const rows = tableLines
+          .slice(bodyStart)
+          .filter((r) => !isPipeSeparatorRow(r))
+          .map(parsePipeCells);
+
+        if (headers.length > 0 && rows.length > 0) {
+          segments.push({ kind: "table", headers, rows });
+          continue;
+        }
+      }
+
+      for (const rawLine of tableLines) {
+        segments.push({ kind: "line", line: rawLine });
+      }
+      continue;
+    }
+
+    segments.push({ kind: "line", line: lines[i] });
+    i += 1;
+  }
+
+  return segments;
 }
 
 export function FormattedMessage({
@@ -198,16 +288,16 @@ export function FormattedMessage({
   const blocks = normalized.split(/(```[\s\S]*?```|\$\$FORMULA_START\$\$[\s\S]*?\$\$FORMULA_END\$\$)/g);
 
   return (
-    <div className="min-w-0 max-w-full space-y-2 break-words text-xs leading-relaxed">
+    <div className="min-w-0 max-w-full space-y-2 break-words text-[13px] sm:text-xs leading-relaxed">
       {blocks.map((block, bIdx) => {
         if (block.startsWith("```") && block.endsWith("```")) {
           const inner = block.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, "");
           return (
             <pre
               key={bIdx}
-              className={`overflow-x-auto rounded-lg border p-3 font-mono text-[11px] ${
+              className={`max-w-full overflow-x-auto rounded-lg border p-3 font-mono text-[11px] ${
                 dark
-                  ? "border-slate-700 bg-slate-900 text-emerald-300"
+                  ? "border-slate-700 bg-slate-950/90 text-emerald-300"
                   : "border-slate-300 bg-slate-900 text-emerald-300"
               }`}
             >
@@ -224,7 +314,7 @@ export function FormattedMessage({
           return (
             <div
               key={bIdx}
-              className={`rounded-xl border px-3.5 py-2.5 font-mono text-xs whitespace-pre-wrap ${
+              className={`max-w-full overflow-x-auto rounded-xl border px-3.5 py-2.5 font-mono text-xs whitespace-pre-wrap ${
                 dark
                   ? "border-[#38BDF8]/30 bg-[#080B12]/75 text-[#38BDF8]"
                   : "border-blue-300 bg-blue-50 text-slate-900"
@@ -235,23 +325,93 @@ export function FormattedMessage({
           );
         }
 
-        const lines = block.split("\n");
+        const segments = groupTablesAndLines(block);
         return (
-          <div key={bIdx} className="space-y-1">
-            {lines.map((line, lIdx) => {
-              const trimmed = line.trim();
-              if (!trimmed) return <div key={lIdx} className="h-1" />;
-              if (trimmed.startsWith("### ") || trimmed.startsWith("## ")) {
+          <div key={bIdx} className="space-y-1.5">
+            {segments.map((seg, sIdx) => {
+              if (seg.kind === "table") {
                 return (
-                  <div key={lIdx} className="pt-1 font-bold text-indigo-300">
-                    {renderInline(trimmed.replace(/^#{2,3}\s+/, ""), dark)}
+                  <div
+                    key={sIdx}
+                    className={`my-2 w-full max-w-full overflow-x-auto rounded-xl border ${
+                      dark
+                        ? "border-white/15 bg-[#080B12]/65"
+                        : "border-slate-300 bg-white/80"
+                    }`}
+                  >
+                    <table className="w-full border-collapse text-left font-mono text-[11px]">
+                      <thead>
+                        <tr
+                          className={
+                            dark
+                              ? "border-b border-white/15 bg-[#56E2C5]/10 text-[#56E2C5]"
+                              : "border-b border-slate-200 bg-teal-50 text-teal-900"
+                          }
+                        >
+                          {seg.headers.map((h, hIdx) => (
+                            <th key={hIdx} className="whitespace-nowrap px-3 py-2 font-semibold">
+                              {renderInline(h, dark)}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {seg.rows.map((row, rIdx) => (
+                          <tr
+                            key={rIdx}
+                            className={
+                              dark
+                                ? "border-b border-white/8 last:border-b-0 hover:bg-white/5"
+                                : "border-b border-slate-200/80 last:border-b-0 hover:bg-slate-50"
+                            }
+                          >
+                            {seg.headers.map((_h, cIdx) => (
+                              <td key={cIdx} className="whitespace-nowrap px-3 py-1.5">
+                                {renderInline(row[cIdx] || "", dark)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 );
               }
+
+              const line = seg.line;
+              const trimmed = line.trim();
+              if (!trimmed) return <div key={sIdx} className="h-1" />;
+
+              if (/^-{2,}$/.test(trimmed) || /^\*{3,}$/.test(trimmed)) {
+                return (
+                  <hr
+                    key={sIdx}
+                    className={dark ? "my-2 border-white/12" : "my-2 border-slate-300"}
+                  />
+                );
+              }
+
+              if (
+                trimmed.startsWith("### ") ||
+                trimmed.startsWith("## ") ||
+                trimmed.startsWith("# ")
+              ) {
+                return (
+                  <div
+                    key={sIdx}
+                    className={`pt-1.5 text-xs sm:text-[13px] font-bold ${
+                      dark ? "text-[#56E2C5]" : "text-teal-800"
+                    }`}
+                  >
+                    {renderInline(trimmed.replace(/^#{1,3}\s+/, ""), dark)}
+                  </div>
+                );
+              }
+
               if (/^(?:\*\*)?Check-in:(?:\*\*)?/i.test(trimmed)) {
                 return (
                   <div
-                    key={lIdx}
+                    key={sIdx}
                     className={`mt-2 rounded-xl border px-3 py-2 text-xs ${
                       dark
                         ? "border-[#A3E635]/30 bg-[#A3E635]/10 text-[#F8FAFC]"
@@ -262,19 +422,39 @@ export function FormattedMessage({
                   </div>
                 );
               }
+
               if (
                 trimmed.startsWith("• ") ||
                 trimmed.startsWith("- ") ||
                 trimmed.startsWith("* ")
               ) {
                 return (
-                  <div key={lIdx} className="flex items-start gap-2 pl-1">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-400" />
-                    <span>{renderInline(trimmed.slice(2), dark)}</span>
+                  <div key={sIdx} className="flex items-start gap-2 pl-1">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#56E2C5]" />
+                    <span className="min-w-0 flex-1">{renderInline(trimmed.slice(2), dark)}</span>
                   </div>
                 );
               }
-              return <div key={lIdx}>{renderInline(line, dark)}</div>;
+
+              const numberedMatch = trimmed.match(/^(\d+\.)\s+([\s\S]+)$/);
+              if (numberedMatch) {
+                return (
+                  <div key={sIdx} className="flex items-start gap-2 pl-0.5">
+                    <span
+                      className={`shrink-0 font-mono text-[11px] font-bold ${
+                        dark ? "text-[#38BDF8]" : "text-blue-700"
+                      }`}
+                    >
+                      {numberedMatch[1]}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      {renderInline(numberedMatch[2], dark)}
+                    </span>
+                  </div>
+                );
+              }
+
+              return <div key={sIdx}>{renderInline(line, dark)}</div>;
             })}
           </div>
         );

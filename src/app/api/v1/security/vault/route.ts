@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { parseSafeJsonRequest } from "@/lib/securityFirewall";
+import {
+  checkAuthBruteForce,
+  clearAuthFailures,
+  extractClientIp,
+  parseSafeJsonRequest,
+  recordAuthFailure,
+} from "@/lib/securityFirewall";
 import {
   getVaultStatus,
   resetVaultPasskey,
@@ -42,20 +48,39 @@ export async function POST(req: Request) {
     );
   }
 
+  const clientIp = extractClientIp(req.headers);
+  const brute = checkAuthBruteForce(clientIp, "vault");
+  if (!brute.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many failed vault attempts. Try again in ${brute.retryAfterSeconds}s.`,
+        rule: "FIREWALL_BRUTE_FORCE_LOCKOUT",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(brute.retryAfterSeconds) },
+      }
+    );
+  }
+
   const { action, passkey = "", currentPasskey } = parsed.data;
   if (action === "setup") {
     const res = await setupVaultPasskey(passkey, currentPasskey);
     if (!res.ok) {
+      if (res.status === 403) recordAuthFailure(clientIp, "vault");
       return NextResponse.json({ error: res.error }, { status: res.status });
     }
+    clearAuthFailures(clientIp, "vault");
     return NextResponse.json(res);
   }
 
   if (action === "verify") {
     const res = await verifyVaultPasskey(passkey);
     if (!res.ok) {
+      recordAuthFailure(clientIp, "vault");
       return NextResponse.json({ error: res.error }, { status: res.status });
     }
+    clearAuthFailures(clientIp, "vault");
     return NextResponse.json(res);
   }
 

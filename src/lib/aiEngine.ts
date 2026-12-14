@@ -49,6 +49,9 @@ export interface TutorReplyResult {
   interactionId?: string;
   reply: string;
   followUpQuestion: string;
+  latencyMs?: number;
+  speedMode?: "fast" | "consensus";
+  suggestedFollowUps?: string[];
 }
 
 export class GeminiProviderError extends Error {
@@ -178,6 +181,48 @@ export function getActiveAiMode(): {
 
 const GEMINI_FALLBACK_CHAIN = ["gemini-3.5-flash", "gemini-3.5-flash-lite"] as const;
 
+type ProviderId = "gemini" | "groq" | "chatgpt";
+const providerCooldowns: Record<ProviderId, { until: number; reason: string }> = {
+  gemini: { until: 0, reason: "" },
+  groq: { until: 0, reason: "" },
+  chatgpt: { until: 0, reason: "" },
+};
+
+function isProviderCoolingDown(id: ProviderId, hasOverride?: boolean): boolean {
+  if (hasOverride) return false;
+  return Date.now() < providerCooldowns[id].until;
+}
+
+function markProviderCooldown(id: ProviderId, errMsg: string, hasOverride?: boolean): void {
+  if (hasOverride) return;
+  const lower = errMsg.toLowerCase();
+  const isHardQuota =
+    lower.includes("credit") ||
+    lower.includes("billing") ||
+    lower.includes("insufficient_quota") ||
+    lower.includes("401") ||
+    lower.includes("invalid api key");
+  const isRateOrTimeout =
+    lower.includes("429") ||
+    lower.includes("rate limit") ||
+    lower.includes("quota") ||
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("abort");
+
+  if (isHardQuota) {
+    providerCooldowns[id] = { until: Date.now() + 10 * 60 * 1000, reason: errMsg };
+  } else if (isRateOrTimeout) {
+    providerCooldowns[id] = { until: Date.now() + 3 * 60 * 1000, reason: errMsg };
+  }
+}
+
+export function resetProviderCooldownsForTests(): void {
+  providerCooldowns.gemini = { until: 0, reason: "" };
+  providerCooldowns.groq = { until: 0, reason: "" };
+  providerCooldowns.chatgpt = { until: 0, reason: "" };
+}
+
 async function callGeminiInteraction(params: {
   systemInstruction: string;
   input: string;
@@ -186,19 +231,26 @@ async function callGeminiInteraction(params: {
   temperature?: number;
   timeoutMs?: number;
   maxModels?: number;
+  signal?: AbortSignal;
 }): Promise<{ text: string; model: string; interactionId?: string } | null> {
   const cfg = getGeminiConfig(params.apiKeyOverride);
   if (!cfg.enabled) return null;
 
-  const client = new GoogleGenAI({ apiKey: cfg.apiKey });
+  const perCallTimeout = params.timeoutMs ?? 5500;
+  const client = new GoogleGenAI({
+    apiKey: cfg.apiKey,
+    httpOptions: { timeout: perCallTimeout },
+  });
   const models = Array.from(new Set([cfg.model, ...GEMINI_FALLBACK_CHAIN])).slice(
     0,
     params.maxModels ?? 2
   );
-  const perCallTimeout = params.timeoutMs ?? 7000;
   let lastError: unknown = null;
 
   for (let i = 0; i < models.length; i += 1) {
+    if (params.signal?.aborted) {
+      throw new GeminiProviderError("Google Gemini request aborted.", 499);
+    }
     const model = models[i];
     try {
       const interaction = await Promise.race([
@@ -211,7 +263,7 @@ async function callGeminiInteraction(params: {
               ? params.previousInteractionId
               : undefined,
           generation_config: {
-            max_output_tokens: 2048,
+            max_output_tokens: 1800,
             temperature: params.temperature ?? 0.1,
           },
         }),
@@ -232,7 +284,8 @@ async function callGeminiInteraction(params: {
     } catch (err) {
       lastError = err;
       const errMsg = err instanceof Error ? err.message : String(err || "");
-      if (/429|rate limit|quota/i.test(errMsg)) break;
+      markProviderCooldown("gemini", errMsg, Boolean(params.apiKeyOverride));
+      if (/429|rate limit|quota|timeout/i.test(errMsg)) break;
     }
   }
 
@@ -242,8 +295,18 @@ async function callGeminiInteraction(params: {
   throw new GeminiProviderError(`Google Gemini error: ${message}`, statusCode);
 }
 
+function combineSignals(timeoutMs: number, external?: AbortSignal): AbortSignal {
+  const timeoutSig = AbortSignal.timeout(timeoutMs);
+  if (!external) return timeoutSig;
+  if (typeof AbortSignal.any === "function") {
+    return AbortSignal.any([timeoutSig, external]);
+  }
+  return timeoutSig;
+}
+
 async function callOpenAiCompatibleChat(params: {
   endpoint: string;
+  providerId: "groq" | "chatgpt";
   providerLabel: string;
   apiKey: string;
   model: string;
@@ -252,29 +315,39 @@ async function callOpenAiCompatibleChat(params: {
   history: Array<{ role: "user" | "assistant"; content: string }>;
   temperature?: number;
   timeoutMs?: number;
+  maxTokens?: number;
+  fastReasoning?: boolean;
+  signal?: AbortSignal;
+  hasOverride?: boolean;
 }): Promise<{ text: string; model: string }> {
   const formattedHistory = params.history
     .slice(-8)
     .map((m) => ({ role: m.role, content: m.content }));
 
+  const payload: Record<string, unknown> = {
+    model: params.model,
+    max_tokens: params.maxTokens ?? 1600,
+    temperature: params.temperature ?? 0.1,
+    messages: [
+      { role: "system", content: params.systemInstruction },
+      ...formattedHistory,
+      { role: "user", content: params.message },
+    ],
+  };
+
+  if (params.fastReasoning && /gpt-oss/i.test(params.model)) {
+    payload.reasoning_effort = "low";
+  }
+
   try {
     const res = await fetch(params.endpoint, {
       method: "POST",
-      signal: AbortSignal.timeout(params.timeoutMs ?? 7500),
+      signal: combineSignals(params.timeoutMs ?? 6000, params.signal),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${params.apiKey}`,
       },
-      body: JSON.stringify({
-        model: params.model,
-        max_tokens: 2048,
-        temperature: params.temperature ?? 0.1,
-        messages: [
-          { role: "system", content: params.systemInstruction },
-          ...formattedHistory,
-          { role: "user", content: params.message },
-        ],
-      }),
+      body: JSON.stringify(payload),
     });
 
     const data = (await res.json()) as {
@@ -283,8 +356,11 @@ async function callOpenAiCompatibleChat(params: {
     };
 
     if (!res.ok) {
+      const errMsg =
+        data.error?.message || `${params.providerLabel} returned HTTP ${res.status}`;
+      markProviderCooldown(params.providerId, errMsg, params.hasOverride);
       throw new GeminiProviderError(
-        data.error?.message || `${params.providerLabel} returned HTTP ${res.status}`,
+        errMsg,
         res.status >= 400 && res.status < 500 ? res.status : 502
       );
     }
@@ -301,6 +377,7 @@ async function callOpenAiCompatibleChat(params: {
     if (err instanceof GeminiProviderError) throw err;
     const msg =
       err instanceof Error ? err.message : `Failed to reach ${params.providerLabel}.`;
+    markProviderCooldown(params.providerId, msg, params.hasOverride);
     throw new GeminiProviderError(`${params.providerLabel} error: ${msg}`, 502);
   }
 }
@@ -312,11 +389,14 @@ async function callOpenAiChat(params: {
   apiKeyOverride?: string;
   temperature?: number;
   timeoutMs?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
 }): Promise<{ text: string; model: string } | null> {
   const cfg = getChatGptConfig(params.apiKeyOverride);
   if (!cfg.enabled) return null;
   return callOpenAiCompatibleChat({
     endpoint: "https://api.openai.com/v1/chat/completions",
+    providerId: "chatgpt",
     providerLabel: "OpenAI ChatGPT API",
     apiKey: cfg.apiKey,
     model: cfg.model,
@@ -325,11 +405,21 @@ async function callOpenAiChat(params: {
     history: params.history,
     temperature: params.temperature,
     timeoutMs: params.timeoutMs,
+    maxTokens: params.maxTokens,
+    signal: params.signal,
+    hasOverride: Boolean(params.apiKeyOverride),
   });
 }
 
+const GROQ_FAST_MODELS = [
+  "llama-3.3-70b-versatile",
+  "openai/gpt-oss-120b",
+  "llama-3.1-8b-instant",
+] as const;
+
 const GROQ_FALLBACK_MODELS = [
   "openai/gpt-oss-120b",
+  "llama-3.3-70b-versatile",
   "openai/gpt-oss-20b",
 ] as const;
 
@@ -340,21 +430,28 @@ async function callGroqChat(params: {
   apiKeyOverride?: string;
   temperature?: number;
   timeoutMs?: number;
+  maxTokens?: number;
   maxModels?: number;
+  preferFast?: boolean;
+  signal?: AbortSignal;
 }): Promise<{ text: string; model: string } | null> {
   const cfg = getGroqConfig(params.apiKeyOverride);
   if (!cfg.enabled) return null;
 
-  const candidates = Array.from(new Set([cfg.model, ...GROQ_FALLBACK_MODELS])).slice(
-    0,
-    params.maxModels ?? 2
-  );
+  const baseChain = params.preferFast
+    ? [...GROQ_FAST_MODELS, cfg.model]
+    : [cfg.model, ...GROQ_FALLBACK_MODELS];
+  const candidates = Array.from(new Set(baseChain)).slice(0, params.maxModels ?? 2);
   let lastErr: unknown = null;
 
   for (const model of candidates) {
+    if (params.signal?.aborted) {
+      throw new GeminiProviderError("Groq AI request aborted.", 499);
+    }
     try {
       return await callOpenAiCompatibleChat({
         endpoint: "https://api.groq.com/openai/v1/chat/completions",
+        providerId: "groq",
         providerLabel: "Groq AI API",
         apiKey: cfg.apiKey,
         model,
@@ -363,6 +460,10 @@ async function callGroqChat(params: {
         history: params.history,
         temperature: params.temperature,
         timeoutMs: params.timeoutMs,
+        maxTokens: params.maxTokens,
+        fastReasoning: params.preferFast,
+        signal: params.signal,
+        hasOverride: Boolean(params.apiKeyOverride),
       });
     } catch (err) {
       lastErr = err;
@@ -652,7 +753,7 @@ async function runTriAiConsensus(params: {
     } | null>
   > = [];
 
-  if (geminiCfg.enabled) {
+  if (geminiCfg.enabled && !isProviderCoolingDown("gemini", Boolean(params.apiKeys?.gemini))) {
     tasks.push(
       callGeminiInteraction({
         systemInstruction: params.systemInstruction,
@@ -660,7 +761,7 @@ async function runTriAiConsensus(params: {
         previousInteractionId: params.previousInteractionId,
         apiKeyOverride: params.apiKeys?.gemini,
         temperature: 0.1,
-        timeoutMs: 5500,
+        timeoutMs: 4200,
         maxModels: 1,
       })
         .then((res) =>
@@ -678,7 +779,7 @@ async function runTriAiConsensus(params: {
     );
   }
 
-  if (groqCfg.enabled) {
+  if (groqCfg.enabled && !isProviderCoolingDown("groq", Boolean(params.apiKeys?.groq))) {
     tasks.push(
       callGroqChat({
         systemInstruction: params.systemInstruction,
@@ -686,8 +787,9 @@ async function runTriAiConsensus(params: {
         history: params.history,
         apiKeyOverride: params.apiKeys?.groq,
         temperature: 0.1,
-        timeoutMs: 5500,
+        timeoutMs: 4200,
         maxModels: 1,
+        preferFast: true,
       })
         .then((res) =>
           res
@@ -703,7 +805,7 @@ async function runTriAiConsensus(params: {
     );
   }
 
-  if (chatgptCfg.enabled) {
+  if (chatgptCfg.enabled && !isProviderCoolingDown("chatgpt", Boolean(params.apiKeys?.chatgpt))) {
     tasks.push(
       callOpenAiChat({
         systemInstruction: params.systemInstruction,
@@ -711,7 +813,7 @@ async function runTriAiConsensus(params: {
         history: params.history,
         apiKeyOverride: params.apiKeys?.chatgpt,
         temperature: 0.1,
-        timeoutMs: 5500,
+        timeoutMs: 4200,
       })
         .then((res) =>
           res
@@ -759,7 +861,6 @@ async function runTriAiConsensus(params: {
       ].join("\n")
     : "";
 
-  // Synthesize & cross-verify multiple live AI drafts (and exact ground truth)
   const verificationPrompt = [
     params.consensusRolePrompt,
     "",
@@ -771,11 +872,11 @@ async function runTriAiConsensus(params: {
         `--- Candidate Response ${idx + 1} (${d.label} • ${d.model}) ---\n${d.text}`
     ),
     "",
-    "Compare all candidate responses above, catch and eliminate any mathematical, logical, sign, unit, or rounding mistake, verify every exact value, and output ONE single crystal-clear authoritative answer following all instructions cleanly. Do NOT mention 'Candidate Response 1/2'.",
+    "Compare all candidate responses above, eliminate any mistake, verify every exact value, and output ONE single crystal-clear authoritative answer. Keep normal ASCII spaces around every variable/symbol.",
   ].join("\n");
 
   let verifiedText: string | null = null;
-  if (groqCfg.enabled) {
+  if (groqCfg.enabled && !isProviderCoolingDown("groq", Boolean(params.apiKeys?.groq))) {
     try {
       const synth = await callGroqChat({
         systemInstruction: params.systemInstruction,
@@ -783,8 +884,9 @@ async function runTriAiConsensus(params: {
         history: [],
         apiKeyOverride: params.apiKeys?.groq,
         temperature: 0.05,
-        timeoutMs: 4500,
+        timeoutMs: 3800,
         maxModels: 1,
+        preferFast: true,
       });
       if (synth?.text) verifiedText = synth.text;
     } catch {
@@ -792,7 +894,11 @@ async function runTriAiConsensus(params: {
     }
   }
 
-  if (!verifiedText && chatgptCfg.enabled) {
+  if (
+    !verifiedText &&
+    chatgptCfg.enabled &&
+    !isProviderCoolingDown("chatgpt", Boolean(params.apiKeys?.chatgpt))
+  ) {
     try {
       const synth = await callOpenAiChat({
         systemInstruction: params.systemInstruction,
@@ -800,7 +906,7 @@ async function runTriAiConsensus(params: {
         history: [],
         apiKeyOverride: params.apiKeys?.chatgpt,
         temperature: 0.05,
-        timeoutMs: 4500,
+        timeoutMs: 3800,
       });
       if (synth?.text) verifiedText = synth.text;
     } catch {
@@ -808,14 +914,18 @@ async function runTriAiConsensus(params: {
     }
   }
 
-  if (!verifiedText && geminiCfg.enabled) {
+  if (
+    !verifiedText &&
+    geminiCfg.enabled &&
+    !isProviderCoolingDown("gemini", Boolean(params.apiKeys?.gemini))
+  ) {
     try {
       const synth = await callGeminiInteraction({
         systemInstruction: params.systemInstruction,
         input: verificationPrompt,
         apiKeyOverride: params.apiKeys?.gemini,
         temperature: 0.05,
-        timeoutMs: 4500,
+        timeoutMs: 3800,
         maxModels: 1,
       });
       if (synth?.text) verifiedText = synth.text;
@@ -836,52 +946,156 @@ async function runTriAiConsensus(params: {
   };
 }
 
-export async function generateTutorReply(params: {
+/**
+ * Races all healthy configured providers in parallel and returns the fastest valid answer
+ * in sub-second latency, aborting losing sockets cleanly.
+ */
+async function runFastAiRace(params: {
+  question: string;
+  geminiInput: string;
+  systemInstruction: string;
+  history: Array<{ role: "user" | "assistant"; content: string }>;
+  previousInteractionId?: string;
+  apiKeys?: RuntimeApiKeys;
+  maxTokens?: number;
+}): Promise<{
+  provider: "gemini" | "groq" | "chatgpt";
+  label: string;
+  model: string;
+  text: string;
+  interactionId?: string;
+} | null> {
+  const geminiCfg = getGeminiConfig(params.apiKeys?.gemini);
+  const groqCfg = getGroqConfig(params.apiKeys?.groq);
+  const chatgptCfg = getChatGptConfig(params.apiKeys?.chatgpt);
+
+  const raceController = new AbortController();
+  const candidates: Array<
+    Promise<{
+      provider: "gemini" | "groq" | "chatgpt";
+      label: string;
+      model: string;
+      text: string;
+      interactionId?: string;
+    }>
+  > = [];
+
+  if (groqCfg.enabled && !isProviderCoolingDown("groq", Boolean(params.apiKeys?.groq))) {
+    candidates.push(
+      callGroqChat({
+        systemInstruction: params.systemInstruction,
+        message: params.question,
+        history: params.history,
+        apiKeyOverride: params.apiKeys?.groq,
+        temperature: 0.1,
+        timeoutMs: 4500,
+        maxTokens: params.maxTokens ?? 1200,
+        maxModels: 2,
+        preferFast: true,
+        signal: raceController.signal,
+      }).then((res) => {
+        if (!res?.text) throw new Error("Empty Groq reply");
+        return {
+          provider: "groq" as const,
+          label: "Groq AI",
+          model: res.model,
+          text: res.text,
+        };
+      })
+    );
+  }
+
+  if (geminiCfg.enabled && !isProviderCoolingDown("gemini", Boolean(params.apiKeys?.gemini))) {
+    candidates.push(
+      callGeminiInteraction({
+        systemInstruction: params.systemInstruction,
+        input: params.geminiInput,
+        previousInteractionId: params.previousInteractionId,
+        apiKeyOverride: params.apiKeys?.gemini,
+        temperature: 0.1,
+        timeoutMs: 4500,
+        maxModels: 1,
+        signal: raceController.signal,
+      }).then((res) => {
+        if (!res?.text) throw new Error("Empty Gemini reply");
+        return {
+          provider: "gemini" as const,
+          label: "Google Gemini",
+          model: res.model,
+          text: res.text,
+          interactionId: res.interactionId,
+        };
+      })
+    );
+  }
+
+  if (chatgptCfg.enabled && !isProviderCoolingDown("chatgpt", Boolean(params.apiKeys?.chatgpt))) {
+    candidates.push(
+      callOpenAiChat({
+        systemInstruction: params.systemInstruction,
+        message: params.question,
+        history: params.history,
+        apiKeyOverride: params.apiKeys?.chatgpt,
+        temperature: 0.1,
+        timeoutMs: 4500,
+        maxTokens: params.maxTokens ?? 1200,
+        signal: raceController.signal,
+      }).then((res) => {
+        if (!res?.text) throw new Error("Empty ChatGPT reply");
+        return {
+          provider: "chatgpt" as const,
+          label: "ChatGPT",
+          model: res.model,
+          text: res.text,
+        };
+      })
+    );
+  }
+
+  if (candidates.length === 0) return null;
+
+  try {
+    const winner = await Promise.any(candidates);
+    raceController.abort();
+    return winner;
+  } catch {
+    return null;
+  }
+}
+
+function buildTutorPromptBundle(params: {
   message: string;
-  history?: Array<{ role: "user" | "assistant"; content: string }>;
+  history: Array<{ role: "user" | "assistant"; content: string }>;
   previousInteractionId?: string;
   subject?: string;
   topic?: TopicNode;
   adaptationNotes?: string;
-  preferredProvider?: AiEngineChoice;
-  apiKeys?: RuntimeApiKeys;
   language?: string;
-  depth?: "concise" | "advanced";
-}): Promise<TutorReplyResult> {
-  const {
-    message,
-    history = [],
-    previousInteractionId,
-    subject,
-    topic,
-    adaptationNotes,
-    preferredProvider = "auto",
-    apiKeys,
-    language,
-    depth = "advanced",
-  } = params;
-
+  depth: "concise" | "advanced";
+}) {
   const groundTruth = tryComputeExactGroundTruth(
-    message,
-    subject ? `${subject} Exact Verifier` : "Exact Precision Engine"
+    params.message,
+    params.subject ? `${params.subject} Exact Verifier` : "Exact Precision Engine"
   );
 
-  const contextText = topic
-    ? `Active subject: ${subject || "STEM"}. Active topic: ${topic.title} (${topic.summary}).`
-    : `Subject focus: ${subject || "General Learning"}.`;
+  const contextText = params.topic
+    ? `Active subject: ${params.subject || "STEM"}. Active topic: ${params.topic.title} (${params.topic.summary}).`
+    : `Subject focus: ${params.subject || "General Learning"}.`;
 
   const languageLine =
-    language && language.trim() && !language.toLowerCase().startsWith("en")
-      ? `Reply in the learner's selected language code '${language.trim()}'.`
+    params.language &&
+    params.language.trim() &&
+    !params.language.toLowerCase().startsWith("en")
+      ? `Reply in the learner's selected language code '${params.language.trim()}'.`
       : "";
 
   const depthGuidance =
-    depth === "concise"
-      ? "Keep explanations concise (under 180 words) using short bullet points and one worked example."
+    params.depth === "concise"
+      ? "Keep explanations crisp and direct (under 150 words) using short bullet points and one worked example."
       : [
-          "OPERATE AT ADVANCED EXPERT PRECISION LEVEL (up to 380 words):",
-          "1. State the exact core principle and exact numeric/symbolic answer first (give exact reduced fractions, simplified radicals, scientific notation, and SI units where applicable — NEVER round prematurely).",
-          "2. Show clean, explicit step-by-step derivation or algorithm trace without skipping intermediate algebra.",
+          "OPERATE AT ADVANCED EXPERT PRECISION LEVEL (up to 360 words):",
+          "1. State the core principle and exact numeric/symbolic answer first (give exact reduced fractions, simplified radicals, scientific notation, and SI units — never round prematurely).",
+          "2. Show clean step-by-step derivation or logic table without skipping intermediate algebra.",
           "3. Conclude with a brief Verification Check or Edge-Case Insight.",
         ].join("\n");
 
@@ -895,12 +1109,12 @@ export async function generateTutorReply(params: {
     : "";
 
   const systemInstruction = [
-    "You are MASTER AI Advanced Personal Tutor. Prioritize mathematical, scientific, and technical accuracy above everything else.",
+    "You are MASTER AI Advanced Personal Tutor. Prioritize mathematical, scientific, technical accuracy, and clarity.",
     depthGuidance,
-    "STRICT FORMATTING RULE: NEVER output raw LaTeX delimiters or macros such as \\(, \\), \\[, \\], \\begin{cases}, \\frac, \\text{}, \\ge, \\le, or \\cdot. Write clean readable math using Unicode symbols (≥, ≤, ×, ÷, →, ², ³, √, /, ±) or plain parentheses instead.",
-    "Do NOT end with a 'Check-in:' line because the app displays the check-in separately.",
+    "STRICT FORMATTING RULE: NEVER output raw LaTeX delimiters or macros (no \\(, \\), \\[, \\], \\begin{cases}, \\frac, \\text{}, \\ge, \\le, \\cdot). Use clean Unicode symbols (≥, ≤, ×, ÷, →, ², ³, √, ±, ¬, ∧, ∨). Always use normal ASCII spaces around words and variables (e.g. 'if P holds', NEVER run words together or use narrow spaces). Use standard spaced Markdown pipe tables like `| P | Q | P → Q |` when showing tables.",
+    "Do NOT end with a 'Check-in:' line because the app displays it separately.",
     contextText,
-    `Adaptation style: ${adaptationNotes || "Rigorous, crystal-clear, exact-value coaching"}`,
+    `Adaptation style: ${params.adaptationNotes || "Rigorous, crystal-clear, exact-value coaching"}`,
     groundTruthPrompt,
     languageLine,
   ]
@@ -908,12 +1122,62 @@ export async function generateTutorReply(params: {
     .join("\n");
 
   const contextPrefix =
-    !previousInteractionId && history.length > 0
-      ? `Recent conversation:\n${history
+    !params.previousInteractionId && params.history.length > 0
+      ? `Recent conversation:\n${params.history
           .slice(-6)
           .map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.content}`)
           .join("\n")}\n\nCurrent question: `
       : "";
+
+  const topicName = params.topic?.title || params.subject || "this concept";
+  const suggestedFollowUps = [
+    `Explain ${topicName} even simpler`,
+    `Give 1 harder practice question`,
+    `Show common mistakes & edge cases`,
+  ];
+
+  return { groundTruth, systemInstruction, contextPrefix, suggestedFollowUps };
+}
+
+export async function generateTutorReply(params: {
+  message: string;
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
+  previousInteractionId?: string;
+  subject?: string;
+  topic?: TopicNode;
+  adaptationNotes?: string;
+  preferredProvider?: AiEngineChoice;
+  apiKeys?: RuntimeApiKeys;
+  language?: string;
+  depth?: "concise" | "advanced";
+  speedMode?: "fast" | "consensus";
+}): Promise<TutorReplyResult> {
+  const startedAt = Date.now();
+  const {
+    message,
+    history = [],
+    previousInteractionId,
+    subject,
+    topic,
+    adaptationNotes,
+    preferredProvider = "auto",
+    apiKeys,
+    language,
+    depth = "advanced",
+    speedMode = "fast",
+  } = params;
+
+  const { groundTruth, systemInstruction, contextPrefix, suggestedFollowUps } =
+    buildTutorPromptBundle({
+      message,
+      history,
+      previousInteractionId,
+      subject,
+      topic,
+      adaptationNotes,
+      language,
+      depth,
+    });
 
   const geminiStatus = getGeminiConfig(apiKeys?.gemini);
   const groqStatus = getGroqConfig(apiKeys?.groq);
@@ -921,33 +1185,66 @@ export async function generateTutorReply(params: {
   let providerFallbackNotice = "";
 
   if (preferredProvider === "auto") {
-    const consensus = await runTriAiConsensus({
-      question: message,
-      geminiInput: `${contextPrefix}${message}`,
-      systemInstruction,
-      history,
-      previousInteractionId,
-      apiKeys,
-      exactGroundTruth: groundTruth?.exactAnswer,
-      exactStepsMarkdown: groundTruth?.stepsMarkdown,
-      consensusRolePrompt:
-        depth === "concise"
-          ? "You are MASTER AI Multi-Engine Verifier. Produce a concise, accurate answer under 180 words using clean plain math symbols (never raw LaTeX) and no trailing 'Check-in:' line."
-          : "You are MASTER AI Advanced Multi-Engine Verifier. Verify every calculation, fraction, radical, sign, unit, and logical step across candidates, present exact values cleanly without premature rounding (up to 380 words), use plain Unicode math (never raw LaTeX), and omit any trailing 'Check-in:' line.",
-    });
-    if (consensus) {
-      return {
-        provider: consensus.provider,
-        geminiConfigured: geminiStatus.enabled,
-        enginesUsed: consensus.enginesUsed,
-        exactValue: groundTruth?.exactAnswer,
-        verifiedExact: Boolean(groundTruth),
-        model: consensus.model,
-        interactionId: consensus.interactionId,
-        reply: consensus.text,
-        followUpQuestion:
-          "Would you like to test this concept with a harder variation or quick verification check?",
-      };
+    if (speedMode === "fast") {
+      const fastWinner = await runFastAiRace({
+        question: message,
+        geminiInput: `${contextPrefix}${message}`,
+        systemInstruction,
+        history,
+        previousInteractionId,
+        apiKeys,
+        maxTokens: depth === "concise" ? 700 : 1350,
+      });
+
+      if (fastWinner) {
+        return {
+          provider: fastWinner.provider,
+          geminiConfigured: geminiStatus.enabled,
+          enginesUsed: [fastWinner.label],
+          exactValue: groundTruth?.exactAnswer,
+          verifiedExact: Boolean(groundTruth),
+          model: groundTruth ? `${fastWinner.model} + Exact Verifier` : fastWinner.model,
+          interactionId: fastWinner.interactionId,
+          reply: fastWinner.text,
+          followUpQuestion:
+            "Would you like to test this concept with a harder variation or quick verification check?",
+          latencyMs: Date.now() - startedAt,
+          speedMode: "fast",
+          suggestedFollowUps,
+        };
+      }
+    } else {
+      const consensus = await runTriAiConsensus({
+        question: message,
+        geminiInput: `${contextPrefix}${message}`,
+        systemInstruction,
+        history,
+        previousInteractionId,
+        apiKeys,
+        exactGroundTruth: groundTruth?.exactAnswer,
+        exactStepsMarkdown: groundTruth?.stepsMarkdown,
+        consensusRolePrompt:
+          depth === "concise"
+            ? "You are MASTER AI Multi-Engine Verifier. Produce a concise, accurate answer under 150 words using clean plain math symbols (never raw LaTeX) and normal ASCII spaces."
+            : "You are MASTER AI Advanced Multi-Engine Verifier. Verify every calculation, fraction, radical, sign, unit, and logical step across candidates, present exact values cleanly (up to 360 words), use plain Unicode math with normal ASCII spaces, and omit any trailing 'Check-in:' line.",
+      });
+      if (consensus) {
+        return {
+          provider: consensus.provider,
+          geminiConfigured: geminiStatus.enabled,
+          enginesUsed: consensus.enginesUsed,
+          exactValue: groundTruth?.exactAnswer,
+          verifiedExact: Boolean(groundTruth),
+          model: consensus.model,
+          interactionId: consensus.interactionId,
+          reply: consensus.text,
+          followUpQuestion:
+            "Would you like to test this concept with a harder variation or quick verification check?",
+          latencyMs: Date.now() - startedAt,
+          speedMode: "consensus",
+          suggestedFollowUps,
+        };
+      }
     }
   }
 
@@ -959,6 +1256,7 @@ export async function generateTutorReply(params: {
         history,
         apiKeyOverride: apiKeys?.groq,
         temperature: 0.08,
+        preferFast: speedMode === "fast",
       });
       if (groqResult) {
         return {
@@ -969,6 +1267,9 @@ export async function generateTutorReply(params: {
           model: groqResult.model,
           reply: groqResult.text,
           followUpQuestion: "Want a harder derivation or quick quiz via Groq AI?",
+          latencyMs: Date.now() - startedAt,
+          speedMode,
+          suggestedFollowUps,
         };
       }
       const offline = buildOfflineTutorAnswer({ message, subject, topic });
@@ -988,6 +1289,9 @@ export async function generateTutorReply(params: {
               offline.reply,
             ].join("\n"),
         followUpQuestion: offline.followUpQuestion,
+        latencyMs: Date.now() - startedAt,
+        speedMode,
+        suggestedFollowUps,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Groq AI request failed.";
@@ -1013,6 +1317,9 @@ export async function generateTutorReply(params: {
           model: gptResult.model,
           reply: gptResult.text,
           followUpQuestion: "Want a harder derivation or quick quiz from ChatGPT?",
+          latencyMs: Date.now() - startedAt,
+          speedMode,
+          suggestedFollowUps,
         };
       }
       const offline = buildOfflineTutorAnswer({ message, subject, topic });
@@ -1032,6 +1339,9 @@ export async function generateTutorReply(params: {
               offline.reply,
             ].join("\n"),
         followUpQuestion: offline.followUpQuestion,
+        latencyMs: Date.now() - startedAt,
+        speedMode,
+        suggestedFollowUps,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "OpenAI ChatGPT API request failed.";
@@ -1039,74 +1349,261 @@ export async function generateTutorReply(params: {
     }
   }
 
-  try {
-    const geminiResult = await callGeminiInteraction({
-      systemInstruction,
-      input: `${contextPrefix}${message}`,
-      previousInteractionId,
-      apiKeyOverride: apiKeys?.gemini,
-      temperature: 0.08,
-    });
+  if (
+    geminiStatus.enabled &&
+    !isProviderCoolingDown("gemini", Boolean(apiKeys?.gemini))
+  ) {
+    try {
+      const geminiResult = await callGeminiInteraction({
+        systemInstruction,
+        input: `${contextPrefix}${message}`,
+        previousInteractionId,
+        apiKeyOverride: apiKeys?.gemini,
+        temperature: 0.08,
+        maxModels: 1,
+        timeoutMs: 4500,
+      });
 
-    if (geminiResult) {
-      return {
-        provider: "gemini",
-        geminiConfigured: true,
-        exactValue: groundTruth?.exactAnswer,
-        verifiedExact: Boolean(groundTruth),
-        model: geminiResult.model,
-        interactionId: geminiResult.interactionId,
-        reply: `${providerFallbackNotice}${geminiResult.text}`,
-        followUpQuestion: "Would you like another example or a quick practice check on this?",
-      };
-    }
-  } catch {
-    if (groqStatus.enabled) {
-      try {
-        const groqFallback = await callGroqChat({
-          systemInstruction,
-          message,
-          history,
-          apiKeyOverride: apiKeys?.groq,
-          temperature: 0.08,
-        });
-        if (groqFallback) {
-          return {
-            provider: "groq",
-            geminiConfigured: geminiStatus.enabled,
-            exactValue: groundTruth?.exactAnswer,
-            verifiedExact: Boolean(groundTruth),
-            model: groqFallback.model,
-            reply: groqFallback.text,
-            followUpQuestion: "Would you like another example or a quick practice check on this?",
-          };
-        }
-      } catch {
-        // fall through cleanly to offline reference
+      if (geminiResult) {
+        return {
+          provider: "gemini",
+          geminiConfigured: true,
+          exactValue: groundTruth?.exactAnswer,
+          verifiedExact: Boolean(groundTruth),
+          model: geminiResult.model,
+          interactionId: geminiResult.interactionId,
+          reply: `${providerFallbackNotice}${geminiResult.text}`,
+          followUpQuestion: "Would you like another example or a quick practice check on this?",
+          latencyMs: Date.now() - startedAt,
+          speedMode,
+          suggestedFollowUps,
+        };
       }
+    } catch {
+      // fall through cleanly to Groq / offline
     }
-    const offline = buildOfflineTutorAnswer({ message, subject, topic });
-    return {
-      provider: "adaptive-local",
-      geminiConfigured: geminiStatus.enabled,
-      exactValue: offline.exactValue,
-      verifiedExact: offline.verifiedExact,
-      reply: groundTruth
-        ? offline.reply
-        : `${providerFallbackNotice || "*(Live Gemini quota/rate limit active — answering via Offline Reference Engine.)*\n\n"}${offline.reply}`,
-      followUpQuestion: offline.followUpQuestion,
-    };
+  }
+
+  if (groqStatus.enabled && !isProviderCoolingDown("groq", Boolean(apiKeys?.groq))) {
+    try {
+      const groqFallback = await callGroqChat({
+        systemInstruction,
+        message,
+        history,
+        apiKeyOverride: apiKeys?.groq,
+        temperature: 0.08,
+        preferFast: true,
+      });
+      if (groqFallback) {
+        return {
+          provider: "groq",
+          geminiConfigured: geminiStatus.enabled,
+          exactValue: groundTruth?.exactAnswer,
+          verifiedExact: Boolean(groundTruth),
+          model: groqFallback.model,
+          reply: groqFallback.text,
+          followUpQuestion: "Would you like another example or a quick practice check on this?",
+          latencyMs: Date.now() - startedAt,
+          speedMode,
+          suggestedFollowUps,
+        };
+      }
+    } catch {
+      // fall through cleanly to offline reference
+    }
   }
 
   const offline = buildOfflineTutorAnswer({ message, subject, topic });
   return {
     provider: "adaptive-local",
-    geminiConfigured: false,
+    geminiConfigured: geminiStatus.enabled,
     exactValue: offline.exactValue,
     verifiedExact: offline.verifiedExact,
-    reply: `${providerFallbackNotice}${offline.reply}`,
+    reply: groundTruth
+      ? offline.reply
+      : geminiStatus.enabled
+      ? `${providerFallbackNotice || "*(Live AI engines temporarily throttled — answering via Offline Reference Engine.)*\n\n"}${offline.reply}`
+      : `${providerFallbackNotice}${offline.reply}`,
     followUpQuestion: offline.followUpQuestion,
+    latencyMs: Date.now() - startedAt,
+    speedMode,
+    suggestedFollowUps,
   };
+}
+
+/**
+ * Streams AI Tutor response tokens directly via SSE for sub-second first-token feedback.
+ */
+export async function generateTutorReplyStream(params: {
+  message: string;
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
+  previousInteractionId?: string;
+  subject?: string;
+  topic?: TopicNode;
+  adaptationNotes?: string;
+  preferredProvider?: AiEngineChoice;
+  apiKeys?: RuntimeApiKeys;
+  language?: string;
+  depth?: "concise" | "advanced";
+  speedMode?: "fast" | "consensus";
+  signal?: AbortSignal;
+  onMeta: (meta: {
+    provider: TutorProviderTag;
+    model?: string;
+    exactValue?: string;
+    verifiedExact: boolean;
+    speedMode: "fast" | "consensus";
+  }) => void;
+  onDelta: (delta: string) => void;
+}): Promise<TutorReplyResult> {
+  const startedAt = Date.now();
+  const {
+    message,
+    history = [],
+    previousInteractionId,
+    subject,
+    topic,
+    adaptationNotes,
+    preferredProvider = "auto",
+    apiKeys,
+    language,
+    depth = "advanced",
+    speedMode = "fast",
+    signal,
+    onMeta,
+    onDelta,
+  } = params;
+
+  const { groundTruth, systemInstruction, suggestedFollowUps } =
+    buildTutorPromptBundle({
+      message,
+      history,
+      previousInteractionId,
+      subject,
+      topic,
+      adaptationNotes,
+      language,
+      depth,
+    });
+
+  const groqCfg = getGroqConfig(apiKeys?.groq);
+  const geminiCfg = getGeminiConfig(apiKeys?.gemini);
+  const canStreamGroq =
+    speedMode === "fast" &&
+    (preferredProvider === "auto" || preferredProvider === "groq") &&
+    groqCfg.enabled &&
+    !isProviderCoolingDown("groq", Boolean(apiKeys?.groq));
+
+  if (canStreamGroq) {
+    const model = GROQ_FAST_MODELS[0];
+    onMeta({
+      provider: "groq",
+      model: groundTruth ? `${model} + Exact Verifier` : model,
+      exactValue: groundTruth?.exactAnswer,
+      verifiedExact: Boolean(groundTruth),
+      speedMode: "fast",
+    });
+
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        signal: combineSignals(12000, signal),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${groqCfg.apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: depth === "concise" ? 700 : 1400,
+          temperature: 0.1,
+          stream: true,
+          messages: [
+            { role: "system", content: systemInstruction },
+            ...history.slice(-8).map((m) => ({ role: m.role, content: m.content })),
+            { role: "user", content: message },
+          ],
+        }),
+      });
+
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let assembled = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const payload = trimmed.slice(5).trim();
+            if (payload === "[DONE]") break;
+            try {
+              const json = JSON.parse(payload) as {
+                choices?: Array<{ delta?: { content?: string } }>;
+              };
+              const chunk = json.choices?.[0]?.delta?.content;
+              if (chunk) {
+                assembled += chunk;
+                onDelta(chunk);
+              }
+            } catch {
+              // ignore incomplete SSE line
+            }
+          }
+        }
+
+        const finalText = assembled.trim();
+        if (finalText) {
+          return {
+            provider: "groq",
+            geminiConfigured: geminiCfg.enabled,
+            enginesUsed: ["Groq AI"],
+            exactValue: groundTruth?.exactAnswer,
+            verifiedExact: Boolean(groundTruth),
+            model: groundTruth ? `${model} + Exact Verifier` : model,
+            reply: finalText,
+            followUpQuestion:
+              "Would you like to test this concept with a harder variation or quick verification check?",
+            latencyMs: Date.now() - startedAt,
+            speedMode: "fast",
+            suggestedFollowUps,
+          };
+        }
+      }
+    } catch {
+      // fall through seamlessly to non-streaming fast race / consensus / fallback
+    }
+  }
+
+  const fullResult = await generateTutorReply({
+    message,
+    history,
+    previousInteractionId,
+    subject,
+    topic,
+    adaptationNotes,
+    preferredProvider,
+    apiKeys,
+    language,
+    depth,
+    speedMode,
+  });
+
+  onMeta({
+    provider: fullResult.provider,
+    model: fullResult.model,
+    exactValue: fullResult.exactValue,
+    verifiedExact: Boolean(fullResult.verifiedExact),
+    speedMode: fullResult.speedMode || speedMode,
+  });
+  onDelta(fullResult.reply);
+  return fullResult;
 }
 
 export interface TutorSpeechResult {
@@ -1212,7 +1709,7 @@ export async function generateTutorSpeechAudio(params: {
     try {
       const client = new GoogleGenAI({
         apiKey: cfg.apiKey,
-        httpOptions: { apiVersion: "v1beta", timeout: 4500 },
+        httpOptions: { apiVersion: "v1beta", timeout: 2200 },
       });
       const interaction = await Promise.race([
         client.interactions.create({
@@ -1240,7 +1737,7 @@ export async function generateTutorSpeechAudio(params: {
           },
         }),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("GEMINI_TTS_TIMEOUT")), 4500)
+          setTimeout(() => reject(new Error("GEMINI_TTS_TIMEOUT")), 2200)
         ),
       ]);
 
@@ -1261,7 +1758,7 @@ export async function generateTutorSpeechAudio(params: {
       if (msg.includes("429") || msg.includes("Rate limit") || msg.includes("TIMEOUT")) {
         geminiTtsCooldownUntil = Date.now() + 15 * 60 * 1000;
       }
-      // Fall through immediately to Windows SAPI male WAV synthesis
+      // Fall through immediately to Windows SAPI WAV synthesis
     }
   }
 
@@ -1282,59 +1779,28 @@ export async function transcribeTutorAudio(params: {
   mimeType?: string;
   apiKeys?: RuntimeApiKeys;
 }): Promise<TutorTranscribeResult> {
-  const cleanMime = normalizeAudioMimeType(params.mimeType);
-  const geminiCfg = getGeminiConfig(params.apiKeys?.gemini);
-
-  if (geminiCfg.enabled && params.audioBuffer.length > 0) {
-    const base64Audio = params.audioBuffer.toString("base64");
-    const candidateModels = Array.from(
-      new Set(["gemini-3.5-flash-lite", "gemini-3.5-flash", geminiCfg.model])
-    );
-    const client = new GoogleGenAI({ apiKey: geminiCfg.apiKey });
-
-    for (const model of candidateModels) {
-      try {
-        const response = await client.interactions.create({
-          model,
-          input: [
-            {
-              type: "text",
-              text: "Listen carefully to this learner audio and transcribe the exact spoken words in plain English text. Return ONLY the verbatim transcript without quotes or commentary. If silent or unintelligible, return NONE.",
-            },
-            {
-              type: "audio",
-              data: base64Audio,
-              mime_type: cleanMime as "audio/wav" | "audio/mp3" | "audio/webm",
-            },
-          ],
-        });
-
-        const rawText = (response.output_text || "").trim();
-        if (rawText) {
-          const transcript =
-            /^none$/i.test(rawText) || /^\[?silence\]?$/i.test(rawText)
-              ? ""
-              : rawText;
-          return { transcript, provider: "gemini-stt" };
-        }
-      } catch {
-        // Try next model candidate or fall through to Whisper
-      }
-    }
+  if (!params.audioBuffer || params.audioBuffer.length < 120) {
+    return { transcript: "", provider: "unavailable" };
   }
 
+  const cleanMime = normalizeAudioMimeType(params.mimeType);
+  const ext = cleanMime.includes("wav")
+    ? "wav"
+    : cleanMime.includes("mp4")
+    ? "mp4"
+    : cleanMime.includes("ogg")
+    ? "ogg"
+    : cleanMime.includes("mpeg")
+    ? "mp3"
+    : "webm";
+
+  // 1. Fastest STT (~300ms): Groq Whisper Turbo
   const groqSttCfg = getGroqConfig(params.apiKeys?.groq);
-  if (groqSttCfg.enabled && params.audioBuffer.length > 0) {
+  if (
+    groqSttCfg.enabled &&
+    !isProviderCoolingDown("groq", Boolean(params.apiKeys?.groq))
+  ) {
     try {
-      const ext = cleanMime.includes("wav")
-        ? "wav"
-        : cleanMime.includes("mp4")
-        ? "mp4"
-        : cleanMime.includes("ogg")
-        ? "ogg"
-        : cleanMime.includes("mpeg")
-        ? "mp3"
-        : "webm";
       const form = new FormData();
       form.append(
         "file",
@@ -1345,6 +1811,7 @@ export async function transcribeTutorAudio(params: {
 
       const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
         method: "POST",
+        signal: AbortSignal.timeout(4500),
         headers: {
           Authorization: `Bearer ${groqSttCfg.apiKey}`,
         },
@@ -1359,22 +1826,70 @@ export async function transcribeTutorAudio(params: {
         };
       }
     } catch {
-      // Fall through cleanly to OpenAI Whisper
+      // Fall through cleanly to Gemini STT / OpenAI Whisper
     }
   }
 
+  // 2. Gemini Multimodal STT with tight 4.5s timeout
+  const geminiCfg = getGeminiConfig(params.apiKeys?.gemini);
+  if (
+    geminiCfg.enabled &&
+    !isProviderCoolingDown("gemini", Boolean(params.apiKeys?.gemini))
+  ) {
+    const base64Audio = params.audioBuffer.toString("base64");
+    const candidateModels = Array.from(
+      new Set(["gemini-3.5-flash-lite", "gemini-3.5-flash"])
+    );
+    const client = new GoogleGenAI({
+      apiKey: geminiCfg.apiKey,
+      httpOptions: { timeout: 4500 },
+    });
+
+    for (const model of candidateModels) {
+      try {
+        const response = await Promise.race([
+          client.interactions.create({
+            model,
+            input: [
+              {
+                type: "text",
+                text: "Listen carefully to this learner audio and transcribe the exact spoken words in plain English text. Return ONLY the verbatim transcript without quotes or commentary. If silent or unintelligible, return NONE.",
+              },
+              {
+                type: "audio",
+                data: base64Audio,
+                mime_type: cleanMime as "audio/wav" | "audio/mp3" | "audio/webm",
+              },
+            ],
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("GEMINI_STT_TIMEOUT")), 4500)
+          ),
+        ]);
+
+        const rawText = (response.output_text || "").trim();
+        if (rawText) {
+          const transcript =
+            /^none$/i.test(rawText) || /^\[?silence\]?$/i.test(rawText)
+              ? ""
+              : rawText;
+          return { transcript, provider: "gemini-stt" };
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        markProviderCooldown("gemini", msg, Boolean(params.apiKeys?.gemini));
+        if (/429|timeout|quota/i.test(msg)) break;
+      }
+    }
+  }
+
+  // 3. OpenAI Whisper fallback
   const openAiCfg = getChatGptConfig(params.apiKeys?.chatgpt);
-  if (openAiCfg.enabled && params.audioBuffer.length > 0) {
+  if (
+    openAiCfg.enabled &&
+    !isProviderCoolingDown("chatgpt", Boolean(params.apiKeys?.chatgpt))
+  ) {
     try {
-      const ext = cleanMime.includes("wav")
-        ? "wav"
-        : cleanMime.includes("mp4")
-        ? "mp4"
-        : cleanMime.includes("ogg")
-        ? "ogg"
-        : cleanMime.includes("mpeg")
-        ? "mp3"
-        : "webm";
       const form = new FormData();
       form.append(
         "file",
@@ -1385,6 +1900,7 @@ export async function transcribeTutorAudio(params: {
 
       const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
         method: "POST",
+        signal: AbortSignal.timeout(4500),
         headers: {
           Authorization: `Bearer ${openAiCfg.apiKey}`,
         },
@@ -1461,25 +1977,22 @@ export async function solveAnyProblem(params: {
   let solveFallbackNotice = "";
 
   if (preferred === "auto") {
-    const consensus = await runTriAiConsensus({
+    const fastWinner = await runFastAiRace({
       question: params.problem,
       geminiInput: params.problem,
       systemInstruction,
       history: [],
       apiKeys: params.apiKeys,
-      exactGroundTruth: groundTruth?.exactAnswer,
-      exactStepsMarkdown: groundTruth?.stepsMarkdown,
-      consensusRolePrompt:
-        "You are MASTER AI Multi-Engine Problem Verifier. Cross-check calculations, formulas, units, edge cases, and proofs across all candidates, fix any discrepancy, and return the single most accurate 5-heading verified solution.",
+      maxTokens: 1500,
     });
-    if (consensus) {
+    if (fastWinner) {
       return {
-        provider: consensus.provider,
-        model: consensus.model,
-        enginesUsed: consensus.enginesUsed,
+        provider: fastWinner.provider,
+        model: groundTruth ? `${fastWinner.model} + Exact Verifier` : fastWinner.model,
+        enginesUsed: [fastWinner.label],
         level,
         domain,
-        solution: consensus.text,
+        solution: fastWinner.text,
       };
     }
   }

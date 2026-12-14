@@ -54,10 +54,22 @@ export function proxy(req: NextRequest) {
     if (decision.retryAfterSeconds) {
       blocked.headers.set("Retry-After", String(decision.retryAfterSeconds));
     }
+    if (typeof decision.rateLimit === "number") {
+      blocked.headers.set("X-RateLimit-Limit", String(decision.rateLimit));
+      blocked.headers.set("X-RateLimit-Remaining", "0");
+    }
     return applySecurityHeaders(blocked);
   }
 
-  return applySecurityHeaders(NextResponse.next());
+  const nextRes = NextResponse.next();
+  if (typeof decision.rateLimit === "number") {
+    nextRes.headers.set("X-RateLimit-Limit", String(decision.rateLimit));
+    nextRes.headers.set(
+      "X-RateLimit-Remaining",
+      String(decision.rateRemaining ?? decision.rateLimit)
+    );
+  }
+  return applySecurityHeaders(nextRes);
 }
 
 export const config = {

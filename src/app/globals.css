@@ -16,7 +16,7 @@
     rgba(13, 21, 32, 0.42) 52%,
     rgba(86, 226, 197, 0.05) 100%
   );
-  --glass-navy-strong: rgba(8, 13, 21, 0.72);
+  --glass-navy-strong: rgba(8, 13, 21, 0.94);
   --glass-elevated: linear-gradient(
     145deg,
     rgba(255, 255, 255, 0.075) 0%,
@@ -55,7 +55,7 @@
     rgba(255, 255, 255, 0.78) 0%,
     rgba(241, 248, 255, 0.56) 100%
   );
-  --glass-navy-strong: rgba(255, 255, 255, 0.84);
+  --glass-navy-strong: rgba(255, 255, 255, 0.96);
   --glass-elevated: linear-gradient(
     145deg,
     rgba(255, 255, 255, 0.68) 0%,
@@ -93,6 +93,11 @@
     background-attachment: fixed;
     color: var(--text-primary);
     min-width: 320px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  a {
+    touch-action: manipulation;
   }
   h1,
   h2,
@@ -496,12 +501,37 @@
   animation: masterFadeUp 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
+.mobile-bottom-dock {
+  background: rgba(8, 13, 21, 0.94);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+[data-theme="light"] .mobile-bottom-dock {
+  background: rgba(255, 255, 255, 0.94);
+}
+
 @media (max-width: 768px) {
+  body {
+    background-attachment: scroll;
+  }
   .portrait-wrap {
-    height: 360px;
+    height: 330px;
   }
   .code--side {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .portrait-wrap {
+    height: 290px;
+  }
+  .master-card,
+  .master-glass-header {
+    backdrop-filter: blur(12px) saturate(145%);
+    -webkit-backdrop-filter: blur(12px) saturate(145%);
   }
 }
 

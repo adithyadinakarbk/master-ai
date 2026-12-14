@@ -1,8 +1,10 @@
 /**
- * MASTER AI — Zero-Trust Web Application Firewall (WAF) & Security Shield
- * Protects against XSS, path traversal, scanner bots, SQLi/NoSQLi URL probes,
- * prototype pollution, CSRF cross-origin mutations, and API rate-limit abuse.
+ * MASTER AI — Zero-Trust Web Application Firewall (WAF), Auth Signing & Security Shield
+ * Protects against XSS, path traversal, SSRF, command injection, scanner bots,
+ * SQLi/NoSQLi probes, prototype pollution, CSRF mutations, brute-force auth, and rate abuse.
  */
+
+import crypto from "node:crypto";
 
 export interface FirewallBlockEvent {
   timestamp: string;
@@ -28,13 +30,31 @@ export interface FirewallDecision {
   rule?: string;
   reason?: string;
   retryAfterSeconds?: number;
+  rateLimit?: number;
+  rateRemaining?: number;
+}
+
+export interface AuthSessionClaims {
+  name: string;
+  email?: string;
+  role: "learner" | "guest" | "admin";
+  level?: string;
+  iat: number;
+  exp: number;
 }
 
 interface RateBucket {
   timestamps: number[];
 }
 
+interface BruteForceBucket {
+  failures: number[];
+  lockedUntil: number;
+}
+
 const RATE_BUCKETS = new Map<string, RateBucket>();
+const AUTH_FAILURE_BUCKETS = new Map<string, BruteForceBucket>();
+const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32).toString("hex");
 const FIREWALL_STATS = {
   totalInspected: 0,
   blockedRequests: 0,
@@ -42,7 +62,100 @@ const FIREWALL_STATS = {
   recentBlocks: [] as FirewallBlockEvent[],
 };
 
-const MAX_RECENT_BLOCKS = 12;
+const MAX_RECENT_BLOCKS = 16;
+
+function getSessionSecret(): string {
+  const configured = (process.env.MASTER_AI_AUTH_SECRET || "").trim();
+  if (configured.length >= 16) return configured;
+  return EPHEMERAL_SIGNING_SECRET;
+}
+
+export function signAuthSessionToken(claims: Omit<AuthSessionClaims, "iat" | "exp">, ttlSeconds = 7 * 24 * 3600): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const fullClaims: AuthSessionClaims = {
+    ...claims,
+    iat: nowSec,
+    exp: nowSec + ttlSeconds,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(fullClaims), "utf-8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(payloadB64)
+    .digest("base64url");
+  return `${payloadB64}.${sig}`;
+}
+
+export function verifyAuthSessionToken(token?: string | null): AuthSessionClaims | null {
+  if (!token || typeof token !== "string") return null;
+  const dot = token.indexOf(".");
+  if (dot <= 0) return null;
+  const payloadB64 = token.slice(0, dot);
+  const sigB64 = token.slice(dot + 1);
+  if (!payloadB64 || !sigB64) return null;
+
+  const expected = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(payloadB64)
+    .digest("base64url");
+
+  const sigBuf = Buffer.from(sigB64);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, "base64url").toString("utf-8")
+    ) as AuthSessionClaims;
+    if (!parsed?.name || typeof parsed.exp !== "number") return null;
+    if (Math.floor(Date.now() / 1000) > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function checkAuthBruteForce(
+  clientIp: string,
+  scope = "vault",
+  nowMs = Date.now()
+): { allowed: boolean; retryAfterSeconds: number } {
+  const key = `${clientIp}:${scope}`;
+  const bucket = AUTH_FAILURE_BUCKETS.get(key);
+  if (!bucket) return { allowed: true, retryAfterSeconds: 0 };
+  if (bucket.lockedUntil > nowMs) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((bucket.lockedUntil - nowMs) / 1000)),
+    };
+  }
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+export function recordAuthFailure(
+  clientIp: string,
+  scope = "vault",
+  nowMs = Date.now()
+): { locked: boolean; retryAfterSeconds: number } {
+  const key = `${clientIp}:${scope}`;
+  const bucket = AUTH_FAILURE_BUCKETS.get(key) || { failures: [], lockedUntil: 0 };
+  const windowMs = 5 * 60_000;
+  bucket.failures = bucket.failures.filter((t) => nowMs - t < windowMs);
+  bucket.failures.push(nowMs);
+  if (bucket.failures.length >= 6) {
+    bucket.lockedUntil = nowMs + 120_000;
+    AUTH_FAILURE_BUCKETS.set(key, bucket);
+    recordBlock("FIREWALL_BRUTE_FORCE_LOCKOUT", `/api/v1/${scope}`, 429);
+    return { locked: true, retryAfterSeconds: 120 };
+  }
+  AUTH_FAILURE_BUCKETS.set(key, bucket);
+  return { locked: false, retryAfterSeconds: 0 };
+}
+
+export function clearAuthFailures(clientIp: string, scope = "vault"): void {
+  AUTH_FAILURE_BUCKETS.delete(`${clientIp}:${scope}`);
+}
 
 export const SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy":
@@ -80,6 +193,9 @@ const MALICIOUS_URL_QUERY_PATTERNS: RegExp[] = [
   /\b(?:sleep|benchmark)\s*\(/i,
   /(?:__proto__|constructor\.prototype)/i,
   /\$(?:where|ne|gt|lt|regex|function|accumulator)\b/i,
+  /169\.254\.169\.254/,
+  /metadata\.google\.internal/i,
+  /(?:;|\||`)\s*(?:cat|ls|whoami|curl|wget|bash|sh|powershell)\b/i,
 ];
 
 const SCANNER_USER_AGENTS = [
@@ -138,16 +254,22 @@ export function checkRateLimit(
   pathname: string,
   nowMs = Date.now(),
   customLimit?: number
-): { allowed: boolean; retryAfterSeconds: number; limit: number } {
+): { allowed: boolean; retryAfterSeconds: number; limit: number; remaining: number } {
+  const isSecurityRoute =
+    pathname.startsWith("/api/v1/security/vault") ||
+    pathname.startsWith("/api/v1/auth");
   const isHeavyAiRoute =
     pathname.startsWith("/api/v1/tutor/") ||
     pathname.startsWith("/api/v1/solve") ||
     pathname.startsWith("/api/v1/teach/");
   const isApiRoute = pathname.startsWith("/api/");
 
-  const limit = customLimit ?? (isHeavyAiRoute ? 60 : isApiRoute ? 200 : 300);
+  const limit =
+    customLimit ?? (isSecurityRoute ? 25 : isHeavyAiRoute ? 60 : isApiRoute ? 200 : 300);
   const windowMs = 60_000;
-  const bucketKey = `${clientIp}:${isHeavyAiRoute ? "ai" : isApiRoute ? "api" : "web"}`;
+  const bucketKey = `${clientIp}:${
+    isSecurityRoute ? "sec" : isHeavyAiRoute ? "ai" : isApiRoute ? "api" : "web"
+  }`;
 
   const bucket = RATE_BUCKETS.get(bucketKey) || { timestamps: [] };
   const cutoff = nowMs - windowMs;
@@ -160,7 +282,7 @@ export function checkRateLimit(
       Math.ceil((oldest + windowMs - nowMs) / 1000)
     );
     RATE_BUCKETS.set(bucketKey, bucket);
-    return { allowed: false, retryAfterSeconds, limit };
+    return { allowed: false, retryAfterSeconds, limit, remaining: 0 };
   }
 
   bucket.timestamps.push(nowMs);
@@ -172,7 +294,12 @@ export function checkRateLimit(
     if (oldestKey) RATE_BUCKETS.delete(oldestKey);
   }
 
-  return { allowed: true, retryAfterSeconds: 0, limit };
+  return {
+    allowed: true,
+    retryAfterSeconds: 0,
+    limit,
+    remaining: Math.max(0, limit - bucket.timestamps.length),
+  };
 }
 
 export function inspectIncomingRequest(
@@ -286,10 +413,17 @@ export function inspectIncomingRequest(
       rule: "FIREWALL_RATE_LIMIT",
       reason: `Rate limit exceeded (${rate.limit} requests/min). Retry shortly.`,
       retryAfterSeconds: rate.retryAfterSeconds,
+      rateLimit: rate.limit,
+      rateRemaining: 0,
     };
   }
 
-  return { allowed: true, status: 200 };
+  return {
+    allowed: true,
+    status: 200,
+    rateLimit: rate.limit,
+    rateRemaining: rate.remaining,
+  };
 }
 
 export function inspectJsonPayload(
@@ -427,8 +561,13 @@ export function getFirewallTelemetry() {
     protections: [
       {
         id: "waf-uri",
-        label: "WAF URI & Traversal Shield",
-        detail: "Blocks ../ probes, .env/.git leaks, XSS, SQLi, and scanner bots",
+        label: "WAF URI, SSRF & Injection Shield",
+        detail: "Blocks ../ probes, .env/.git leaks, SSRF metadata IPs, SQLi, XSS, and scanner bots",
+      },
+      {
+        id: "hmac-auth",
+        label: "HMAC-SHA256 Signed Sessions & Lockout",
+        detail: "Signed HttpOnly learner session cookies + 6-attempt brute-force lockout guard",
       },
       {
         id: "payload-guard",
@@ -442,12 +581,12 @@ export function getFirewallTelemetry() {
       },
       {
         id: "rate-limiter",
-        label: "Sliding-Window API Rate Limiter",
-        detail: "60 req/min on AI inference endpoints, 200 req/min on standard APIs",
+        label: "Multi-Tier API Rate Limiter",
+        detail: "25 req/min on auth & vault, 60 req/min on AI inference, 200 req/min standard",
       },
       {
         id: "csp-headers",
-        label: "CSP, HSTS & Frame-Deny Headers",
+        label: "CSP, HSTS, COOP & Frame-Deny Headers",
         detail: "Strict Content-Security-Policy, X-Frame-Options DENY, and nosniff",
       },
     ],
@@ -456,6 +595,7 @@ export function getFirewallTelemetry() {
 
 export function resetFirewallStateForTests(): void {
   RATE_BUCKETS.clear();
+  AUTH_FAILURE_BUCKETS.clear();
   FIREWALL_STATS.totalInspected = 0;
   FIREWALL_STATS.blockedRequests = 0;
   FIREWALL_STATS.rateLimitedRequests = 0;

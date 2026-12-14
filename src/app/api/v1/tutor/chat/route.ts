@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { GeminiProviderError, generateTutorReply, type RuntimeApiKeys } from "@/lib/aiEngine";
+import {
+  GeminiProviderError,
+  generateTutorReply,
+  generateTutorReplyStream,
+  type RuntimeApiKeys,
+} from "@/lib/aiEngine";
 import { parseSafeJsonRequest } from "@/lib/securityFirewall";
 import { readStore } from "@/lib/storage";
 import type { AiEngineChoice } from "@/lib/types";
@@ -19,6 +24,8 @@ export async function POST(req: Request) {
       apiKeys?: RuntimeApiKeys;
       language?: string;
       depth?: "concise" | "advanced";
+      speedMode?: "fast" | "consensus";
+      stream?: boolean;
     }>(req, "/api/v1/tutor/chat");
 
     if (!safeBody.ok) {
@@ -46,6 +53,69 @@ export async function POST(req: Request) {
         ? journey.topics.find((t) => t.id === body.topicId)
         : undefined;
 
+    const speedMode = body.speedMode === "consensus" ? "consensus" : "fast";
+    const depth = body.depth === "concise" ? "concise" : "advanced";
+
+    if (body.stream) {
+      const encoder = new TextEncoder();
+      const abortCtrl = new AbortController();
+      const readable = new ReadableStream({
+        async start(controller) {
+          const sendEvent = (payload: unknown) => {
+            try {
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify(payload)}\n\n`)
+              );
+            } catch {
+              // stream closed
+            }
+          };
+
+          try {
+            const result = await generateTutorReplyStream({
+              message: body.message!.trim(),
+              history: Array.isArray(body.history) ? body.history : [],
+              previousInteractionId: body.previousInteractionId,
+              subject: journey?.subject,
+              topic,
+              adaptationNotes: body.adaptationNotes,
+              preferredProvider: body.preferredProvider,
+              apiKeys: body.apiKeys,
+              language: body.language,
+              depth,
+              speedMode,
+              signal: abortCtrl.signal,
+              onMeta: (meta) => sendEvent({ type: "meta", ...meta }),
+              onDelta: (delta) => sendEvent({ type: "delta", delta }),
+            });
+            sendEvent({ type: "done", ...result });
+          } catch (err) {
+            const msg =
+              err instanceof Error ? err.message : "Tutor stream interrupted.";
+            sendEvent({ type: "error", error: msg });
+          } finally {
+            try {
+              controller.close();
+            } catch {
+              // ignore close race
+            }
+          }
+        },
+        cancel() {
+          abortCtrl.abort();
+        },
+      });
+
+      return new Response(readable, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+        },
+      });
+    }
+
     const result = await generateTutorReply({
       message: body.message.trim(),
       history: Array.isArray(body.history) ? body.history : [],
@@ -56,7 +126,8 @@ export async function POST(req: Request) {
       preferredProvider: body.preferredProvider,
       apiKeys: body.apiKeys,
       language: body.language,
-      depth: body.depth === "concise" ? "concise" : "advanced",
+      depth,
+      speedMode,
     });
 
     return NextResponse.json(result);

@@ -234,6 +234,9 @@ export interface TutorMessage {
   verifiedExact?: boolean;
   keyMissing?: boolean;
   requestedProvider?: "gemini" | "groq" | "chatgpt";
+  latencyMs?: number;
+  speedMode?: "fast" | "consensus";
+  suggestedFollowUps?: string[];
   timestamp: string;
 }
 
