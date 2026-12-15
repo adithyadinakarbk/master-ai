@@ -67,12 +67,12 @@ export class GeminiProviderError extends Error {
   }
 }
 
-const DEFAULT_MODEL = "gemini-4-hydrogen";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 function normalizeModel(raw?: string): string {
   const value = (raw || "").trim();
   if (!value) return DEFAULT_MODEL;
-  if (/^gemini-(1\.5|2\.0|2\.5|4-argon)/i.test(value)) {
+  if (/^gemini-(1\.5|2\.0|2\.5|4-argon|4-hydrogen)/i.test(value)) {
     return DEFAULT_MODEL;
   }
   return value;
@@ -183,7 +183,7 @@ export function getActiveAiMode(): {
   };
 }
 
-const GEMINI_FALLBACK_CHAIN = ["gemini-3.5-flash", "gemini-3.5-flash-lite"] as const;
+const GEMINI_FALLBACK_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"] as const;
 
 type ProviderId = "gemini" | "groq" | "chatgpt";
 const providerCooldowns: Record<ProviderId, { until: number; reason: string }> = {
@@ -247,7 +247,7 @@ async function callGeminiInteraction(params: {
   });
   const models = Array.from(new Set([cfg.model, ...GEMINI_FALLBACK_CHAIN])).slice(
     0,
-    params.maxModels ?? 2
+    params.maxModels ?? 3
   );
   let lastError: unknown = null;
 
@@ -256,6 +256,7 @@ async function callGeminiInteraction(params: {
       throw new GeminiProviderError("Google Gemini request aborted.", 499);
     }
     const model = models[i];
+    const isFlash3Plus = /^gemini-3\.(5|6)/i.test(model);
     try {
       const interaction = await Promise.race([
         client.interactions.create({
@@ -266,10 +267,12 @@ async function callGeminiInteraction(params: {
             i === 0 && params.previousInteractionId
               ? params.previousInteractionId
               : undefined,
-          generation_config: {
-            max_output_tokens: 1800,
-            temperature: params.temperature ?? 0.1,
-          },
+          generation_config: isFlash3Plus
+            ? { max_output_tokens: 1800 }
+            : {
+                max_output_tokens: 1800,
+                temperature: params.temperature ?? 0.1,
+              },
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error(`Timeout waiting for ${model}`)), perCallTimeout)
@@ -288,13 +291,16 @@ async function callGeminiInteraction(params: {
     } catch (err) {
       lastError = err;
       const errMsg = err instanceof Error ? err.message : String(err || "");
-      markProviderCooldown("gemini", errMsg, Boolean(params.apiKeyOverride));
-      if (/429|rate limit|quota|timeout/i.test(errMsg)) break;
+      if (/401|invalid api key/i.test(errMsg)) {
+        markProviderCooldown("gemini", errMsg, Boolean(params.apiKeyOverride));
+        break;
+      }
     }
   }
 
   const message =
     lastError instanceof Error ? lastError.message : "Failed to reach Google Gemini API.";
+  markProviderCooldown("gemini", message, Boolean(params.apiKeyOverride));
   const statusCode = /429|rate limit|quota/i.test(message) ? 429 : 502;
   throw new GeminiProviderError(`Google Gemini error: ${message}`, statusCode);
 }

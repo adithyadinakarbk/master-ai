@@ -32,7 +32,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { ACADEMIC_BANDS, getAcademicBand } from "@/lib/academicLadder";
-import { DRIVE_SUBJECT_NOTES, type SubjectNoteEntry } from "@/lib/subjectNotesKB";
+import { DRIVE_SUBJECT_NOTES, GEMINI_FREE_NOTES, VAULT_SUBJECT_NOTES, type SubjectNoteEntry } from "@/lib/subjectNotesKB";
 import {
   ALL_MASTER_AI_VOICES,
   isFemaleVoiceId,
@@ -698,7 +698,7 @@ export function MyLibraryView({
   const [courseSearch, setCourseSearch] = useState("");
   const [showDriveNotes, setShowDriveNotes] = useState(false);
   const [selectedDriveNoteId, setSelectedDriveNoteId] = useState<string>(
-    DRIVE_SUBJECT_NOTES[0]?.id || ""
+    VAULT_SUBJECT_NOTES[0]?.id || ""
   );
   const [startingId, setStartingId] = useState<string | null>(null);
   const band = getAcademicBand(bandId);
@@ -715,8 +715,8 @@ export function MyLibraryView({
   });
 
   const activeDriveNote: SubjectNoteEntry | undefined =
-    DRIVE_SUBJECT_NOTES.find((n) => n.id === selectedDriveNoteId) ||
-    DRIVE_SUBJECT_NOTES[0];
+    VAULT_SUBJECT_NOTES.find((n) => n.id === selectedDriveNoteId) ||
+    VAULT_SUBJECT_NOTES[0];
 
   async function launchSubjectRoadmap(sub: (typeof band.subjects)[number]) {
     setStartingId(sub.id);
@@ -765,7 +765,9 @@ export function MyLibraryView({
               className="master-card-elevated inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-mint)] hover:brightness-110"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              {showDriveNotes ? "Hide Drive Notes Vault" : `Synced Drive Notes (${DRIVE_SUBJECT_NOTES.length})`}
+              {showDriveNotes
+                ? "Hide Notes Vault"
+                : `Drive + Gemini Free Notes (${VAULT_SUBJECT_NOTES.length})`}
             </button>
             <a
               href={DRIVE_FOLDER_URL}
@@ -793,9 +795,11 @@ export function MyLibraryView({
             </div>
           </div>
           <div className="master-card-elevated rounded-xl px-3.5 py-2.5">
-            <div className="font-mono text-base font-bold text-[var(--accent-lime)]">10 Labs</div>
+            <div className="font-mono text-base font-bold text-[var(--accent-lime)]">
+              {DRIVE_SUBJECT_NOTES.length} + {GEMINI_FREE_NOTES.length}
+            </div>
             <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
-              Google Drive Study Vault
+              Drive + Gemini Free Notes
             </div>
           </div>
           <div className="master-card-elevated rounded-xl px-3.5 py-2.5">
@@ -812,10 +816,10 @@ export function MyLibraryView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[var(--accent-mint)]">
-                Synced Google Drive Subject Notes Vault
+                Google Drive + Gemini Free-Tier Study Notes Vault
               </h2>
               <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                Select any Drive subject pack to inspect theorems, equations &amp; worked examples — all indexed live inside AI Tutor.
+                Browse synced Google Drive subject packs and Free-Tier Google Gemini notes — indexed live inside AI Tutor.
               </p>
             </div>
             {onOpenTutor && (
@@ -830,7 +834,7 @@ export function MyLibraryView({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {DRIVE_SUBJECT_NOTES.map((note) => {
+            {VAULT_SUBJECT_NOTES.map((note) => {
               const selected = note.id === activeDriveNote.id;
               return (
                 <button
@@ -853,7 +857,7 @@ export function MyLibraryView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm font-bold">{activeDriveNote.subject}</div>
               <span className="rounded-full border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.1)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--accent-mint)]">
-                {activeDriveNote.driveFolder}
+                {activeDriveNote.driveFolder || `Google Gemini Free Tier (${activeDriveNote.geminiModel || "gemini-3.5-flash-lite"})`}
               </span>
             </div>
             <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>

@@ -9,7 +9,11 @@ import {
   buildJourneyFromTemplate,
 } from "../src/lib/storage.ts";
 import { getDifficultyCounts } from "../src/lib/questionBank/index.ts";
-import { DRIVE_SUBJECT_NOTES, retrieveSubjectNotesContext } from "../src/lib/subjectNotesKB.ts";
+import {
+  DRIVE_SUBJECT_NOTES,
+  GEMINI_FREE_NOTES,
+  retrieveSubjectNotesContext,
+} from "../src/lib/subjectNotesKB.ts";
 import {
   generateTutorReply,
   getActiveAiMode,
@@ -228,7 +232,7 @@ describe("MASTER AI — Evidence-Based Mastery & Shared Exam Intelligence", () =
   it("answers conditional statement queries accurately instead of canned Big-O fallback when Gemini is unconfigured", async () => {
     const mode = getActiveAiMode();
     assert.equal(mode.geminiConfigured, false);
-    assert.equal(mode.model, "gemini-4-hydrogen");
+    assert.equal(mode.model, "gemini-3.5-flash-lite");
 
     const csJourney = buildJourneyFromTemplate(PRESET_TEMPLATE_LIST[3], "beginner");
     const res = await generateTutorReply({
@@ -508,5 +512,38 @@ describe("MASTER AI — Evidence-Based Mastery & Shared Exam Intelligence", () =
       depth: "advanced",
     });
     assert.match(driveTutor.reply, /QK|√d_k|softmax|Self-Attention/i);
+  });
+
+  it("provides 108+ domain MCQs per topic on AI/ML, Professional English, and Cybersecurity/Networks plus Free-Tier Gemini notes", () => {
+    assert.equal(GEMINI_FREE_NOTES.length, 3);
+
+    for (const key of ["ai-ml", "english", "cybersecurity"] as const) {
+      const tpl = PRESET_TEMPLATE_LIST.find((t) => t.key === key);
+      assert.ok(tpl, `Missing template ${key}`);
+      assert.equal(tpl.topics.length, 4, `${key} should have 4 core topics`);
+
+      for (const topic of tpl.topics) {
+        assert.ok(topic.questions.length >= 100, `${key}:${topic.id} expected >= 100 MCQs`);
+        const counts = getDifficultyCounts(topic.questions);
+        assert.ok(counts.foundation >= 25);
+        assert.ok(counts.application >= 25);
+        assert.ok(counts.synthesis >= 25);
+        assert.ok(counts.challenge >= 20);
+        // Confirm real domain questions rather than generic placeholder prompt
+        assert.ok(
+          !topic.questions[0].prompt.includes("which principle best supports independent problem solving"),
+          `${key}:${topic.id} used generic placeholder instead of domain bank`
+        );
+      }
+    }
+
+    const netMatch = retrieveSubjectNotesContext("CIDR subnetting 192.168.10.45/28 and TLS 1.3");
+    assert.ok(netMatch.some((n) => n.id === "gemini-free-cyber-net"));
+
+    const engMatch = retrieveSubjectNotesContext("BLUF writing and 5 Cs précis word count");
+    assert.ok(engMatch.some((n) => n.id === "gemini-free-english"));
+
+    const aimlMatch = retrieveSubjectNotesContext("Gini impurity XGBoost RAG self-attention");
+    assert.ok(aimlMatch.some((n) => n.id === "gemini-free-aiml"));
   });
 });

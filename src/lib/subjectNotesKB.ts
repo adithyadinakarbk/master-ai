@@ -12,8 +12,9 @@ export interface SubjectNoteEntry {
   subject: string;
   courseCode?: string;
   band: AcademicLevelId;
-  sourceType: "google-drive" | "curriculum";
+  sourceType: "google-drive" | "gemini-free-tier" | "curriculum";
   driveFolder?: string;
+  geminiModel?: string;
   keywords: string[];
   summary: string;
   keyPoints: string[];
@@ -700,11 +701,183 @@ export const SUBJECT_NOTES_KB: SubjectNoteEntry[] = [
     workedExample:
       "Solve 5x - 9 = 2x + 12: subtract 2x ⇒ 3x - 9 = 12 ⇒ 3x = 21 ⇒ x = 7. Check: 5(7)-9 = 26 and 2(7)+12 = 26.",
   },
+  // =========================================================================
+  // 3. GOOGLE GEMINI FREE-TIER GENERATED NOTES (gemini-3.5-flash-lite)
+  // =========================================================================
+  {
+    id: "gemini-free-aiml",
+    subject: "AI & Machine Learning (Free-Tier Gemini Notes)",
+    courseCode: "AIML-FREE-KB",
+    band: "btech",
+    sourceType: "gemini-free-tier",
+    geminiModel: "gemini-3.5-flash-lite",
+    keywords: [
+      "ai",
+      "ml",
+      "machine learning",
+      "supervised",
+      "gradient descent",
+      "backpropagation",
+      "neural network",
+      "relu",
+      "softmax",
+      "overfitting",
+      "regularization",
+      "lasso",
+      "ridge",
+      "bias variance",
+      "transformer",
+      "self attention",
+      "rag",
+      "llm",
+      "loss function",
+      "gini",
+      "pca",
+      "xgboost",
+    ],
+    summary:
+      "Artificial Intelligence and Machine Learning encompass statistical function approximation, gradient-based optimization, and high-dimensional representations. Core architectures range from regularized linear models and decision trees to deep neural networks and self-attention transformers.",
+    keyPoints: [
+      "Supervised learning minimizes a loss function over labeled data, balancing empirical risk with structural complexity via L1 (Lasso) or L2 (Ridge) regularization to prevent overfitting.",
+      "Gradient descent updates parameters iteratively in the direction of the negative gradient scaled by learning rate α; stochastic variants use mini-batches cleanly.",
+      "The bias-variance tradeoff dictates that complex models risk high variance while overly simplistic models suffer high bias, managed via cross-validation and ensembles.",
+      "Deep neural networks use non-linear activations like ReLU to model curved decision boundaries, trained end-to-end via chain-rule backpropagation.",
+      "Transformers replace recurrence with Scaled Dot-Product Self-Attention using Queries (Q), Keys (K), and Values (V); RAG grounds LLMs via retrieved external context.",
+    ],
+    formulasAndTheorems: [
+      "Gradient Descent Update Rule: θ_{t+1} = θ_t − α ∇_θ J(θ)",
+      "Ridge (L2) Regularized Loss: J(θ) = (1/2m) Σ(h_θ(x^(i)) − y^(i))² + (λ/2m) Σ θ_j²",
+      "Self-Attention: Attention(Q, K, V) = softmax((Q · Kᵀ) / √d_k) · V",
+      "F1 Score: F₁ = 2 · (Precision · Recall) / (Precision + Recall) = 2TP / (2TP + FP + FN)",
+    ],
+    workedExample:
+      "Linear regression MSE step: h_w(x) = wx, point (x=2, y=5), w_0 = 1.0, α = 0.1. Prediction h_w(2) = 2.0; gradient ∂L/∂w = (2 − 5)·2 = −6; update w_1 = 1.0 − 0.1(−6) = 1.6.",
+    labOrPracticeHighlights: [
+      "Always standardize input features (zero mean, unit variance) fit ONLY on training folds before applying L1/L2 regularization or neural training.",
+      "Monitor validation loss alongside training loss and apply early stopping before validation diverges.",
+      "Use PCA to project correlated features onto orthogonal principal components while reporting Gini/PR-AUC on imbalanced datasets.",
+    ],
+  },
+  {
+    id: "gemini-free-english",
+    subject: "Professional English & Technical Communication (Free-Tier Gemini Notes)",
+    courseCode: "ENG-FREE-KB",
+    band: "btech",
+    sourceType: "gemini-free-tier",
+    geminiModel: "gemini-3.5-flash-lite",
+    keywords: [
+      "professional english",
+      "precis",
+      "condensation",
+      "5 cs",
+      "indirect speech",
+      "one word substitution",
+      "clause",
+      "active passive",
+      "technical writing",
+      "executive summary",
+      "business email",
+      "coherence",
+      "clarity",
+      "conciseness",
+      "grammar",
+      "bluf",
+      "parallelism",
+    ],
+    summary:
+      "Professional English requires precision, conciseness, and structural uniformity across executive summaries and technical documents. Mastery of précis condensation, indirect voice, syntax parallelism, and BLUF clarity maximizes communicative efficiency.",
+    keyPoints: [
+      "Précis Writing targets 1/3rd (33.3%) of the source word count while honoring the 5 Cs: Completeness, Compactness, Conciseness, Clarity, and Coherence.",
+      "Narrative objectivity in précis relies on Third-Person, Indirect Speech, and Past Tense conversion, eliminating 'I/we' and verbatim quotes.",
+      "Structural compression applies Clause-to-Phrase reduction and One-Word Substitution to trim redundant prepositions and dummy fillers.",
+      "Syntactic accuracy requires Subject-Verb Agreement (verb matches head subject, not prepositional objects) and strict Parallelism across lists.",
+      "BLUF (Bottom Line Up Front) technical communication leads with headline decision, metric delta, or action before background details.",
+    ],
+    formulasAndTheorems: [
+      "Précis Target Budget: W_précis ≈ ⌊W_source × 0.333⌋ words",
+      "Subject-Verb Headword Rule: Neither A nor B + Verb(agrees with closer B); Each of [plural] + Verb(singular)",
+      "Parallel Structure Rule: Element_1 ≡ Element_2 ≡ Element_3 (identical tense/gerund/infinitive form)",
+      "BLUF Structure: Executive Headline / Metric Delta + Action Required + Supporting Context",
+    ],
+    workedExample:
+      "Direct source: The project manager stated, 'We must deploy the patch immediately because it fixes the critical security vulnerability.' -> Third-person Indirect Past Précis: The project manager stated that the team needed to deploy the patch expeditiously to remediate the security flaw.",
+    labOrPracticeHighlights: [
+      "Audit incident and bug reports to convert buried passive prose into tight, quantified BLUF executive headlines.",
+      "Practice reducing relative clauses ('The system which is designed to process logs...') into compact modifiers ('The log-processing system...').",
+      "Verify compound sentences for comma splices and dangling modifiers during peer RFC reviews.",
+    ],
+  },
+  {
+    id: "gemini-free-cyber-net",
+    subject: "Cybersecurity & Computer Networks (Free-Tier Gemini Notes)",
+    courseCode: "SEC-NET-FREE-KB",
+    band: "btech",
+    sourceType: "gemini-free-tier",
+    geminiModel: "gemini-3.5-flash-lite",
+    keywords: [
+      "cybersecurity",
+      "network",
+      "networking",
+      "tcp",
+      "osi",
+      "subnet",
+      "cidr",
+      "dns",
+      "dnssec",
+      "aes",
+      "rsa",
+      "ecdhe",
+      "scrypt",
+      "argon2",
+      "owasp",
+      "xss",
+      "csrf",
+      "sql injection",
+      "csp",
+      "zero trust",
+      "firewall",
+      "tls",
+      "mtls",
+      "rate limit",
+      "bgp",
+    ],
+    summary:
+      "Rigorous cryptographic, networking, and application security reference spanning AEAD encryption, password KDFs, OWASP Top 10 defense, OSI/TCP models, IPv4 CIDR subnetting, and DNSSEC/TLS 1.3 Zero-Trust architectures.",
+    keyPoints: [
+      "AES-256-GCM provides fast authenticated encryption (AEAD) with unique nonces, while salted Argon2id and scrypt enforce memory-hard costs against GPU password cracking.",
+      "OWASP Top 10 defenses pair parameterized SQL queries, React/DOM escaping + strict Content-Security-Policy (CSP), Same-Origin CSRF validation, and __proto__ prototype-pollution guards.",
+      "The OSI 7-layer stack separates L2 Ethernet MAC frames from L3 IP routing and L4 TCP reliable streams opened via the SYN → SYN-ACK → ACK 3-way handshake.",
+      "IPv4 CIDR subnetting computes usable host capacity as 2^(32 − n) − 2 using bitwise subnet masks (e.g., /26 → 255.255.255.192 → 62 usable hosts).",
+      "TLS 1.3 compresses handshakes to 1-RTT while mandating ephemeral ECDHE Perfect Forward Secrecy and dropping legacy static RSA/CBC suites.",
+    ],
+    formulasAndTheorems: [
+      "Usable IPv4 CIDR Hosts: Hosts = 2^(32 − n) − 2",
+      "TCP MSS: MSS = MTU − (IP Header + TCP Header) = 1500 − (20 + 20) = 1460 bytes",
+      "Hybrid Crypto Exchange: ECDHE(ephemeral session key) + AES-256-GCM(AEAD bulk stream)",
+      "CSP Header Defense: Content-Security-Policy: default-src 'self'; script-src 'self'; frame-ancestors 'none'",
+    ],
+    workedExample:
+      "Analyze 192.168.10.45/28: host bits = 32 − 28 = 4 ⇒ block size = 16, Subnet Mask = 255.255.255.240. Multiples of 16 put 45 inside 32..47 ⇒ Network ID = 192.168.10.32, Broadcast = 192.168.10.47, Usable Hosts = 2⁴ − 2 = 14 (192.168.10.33–192.168.10.46).",
+    labOrPracticeHighlights: [
+      "Enforce sliding-window rate limiting returning HTTP 429 Too Many Requests with Retry-After before hitting downstream inference engines.",
+      "Configure DNSSEC with ZSK/KSK cryptographic signing to prevent DNS cache poisoning and MITM resolution spoofing.",
+      "Reject __proto__, constructor, and prototype keys recursively during API JSON ingestion to prevent Prototype Pollution.",
+    ],
+  },
 ];
 
 export const DRIVE_SUBJECT_NOTES = SUBJECT_NOTES_KB.filter(
   (entry) => entry.sourceType === "google-drive"
 );
+
+export const GEMINI_FREE_NOTES = SUBJECT_NOTES_KB.filter(
+  (entry) => entry.sourceType === "gemini-free-tier"
+);
+
+export const VAULT_SUBJECT_NOTES = [
+  ...DRIVE_SUBJECT_NOTES,
+  ...GEMINI_FREE_NOTES,
+];
 
 const STOPWORDS = new Set([
   "what",
@@ -785,7 +958,11 @@ export function formatSubjectNotesForPrompt(entries: SubjectNoteEntry[]): string
     .map((e) =>
       [
         `### Reference Notes: ${e.subject}${e.courseCode ? ` (${e.courseCode})` : ""}`,
-        e.driveFolder ? `Source: Google Drive (${e.driveFolder})` : `Level: ${e.band.toUpperCase()}`,
+        e.driveFolder
+          ? `Source: Google Drive (${e.driveFolder})`
+          : e.sourceType === "gemini-free-tier"
+          ? `Source: Google Gemini Free Tier (${e.geminiModel || "gemini-3.5-flash-lite"})`
+          : `Level: ${e.band.toUpperCase()}`,
         `Key Points: ${e.keyPoints.join(" | ")}`,
         `Formulas/Theorems: ${e.formulasAndTheorems.join(" | ")}`,
         `Worked Example: ${e.workedExample}`,

@@ -5,6 +5,9 @@ import { generatePhysicsQuestions } from "./physicsQuestions.ts";
 import { generateChemistryQuestions } from "./chemistryQuestions.ts";
 import { generateCsQuestions } from "./csQuestions.ts";
 import { generateDriveQuestions, hasDriveQuestionBank } from "./driveQuestions.ts";
+import { generateAiMlQuestions } from "./aiMlQuestions.ts";
+import { generateCybersecurityQuestions } from "./cybersecurityQuestions.ts";
+import { generateEnglishQuestions } from "./englishQuestions.ts";
 import {
   generateAcademicTopicQuestions,
   isAcademicLadderTopicId,
@@ -60,7 +63,13 @@ export function getExpandedQuestionsForTopic(topic: TopicNode): AssessmentQuesti
   }
 
   let generated: AssessmentQuestion[];
-  if (hasDriveQuestionBank(topic.id)) {
+  if (topic.id.startsWith("aiml-")) {
+    generated = generateAiMlQuestions(topic.id);
+  } else if (topic.id.startsWith("sec-")) {
+    generated = generateCybersecurityQuestions(topic.id);
+  } else if (topic.id.startsWith("eng-")) {
+    generated = generateEnglishQuestions(topic.id);
+  } else if (hasDriveQuestionBank(topic.id)) {
     generated = generateDriveQuestions(topic.id);
   } else if (isAcademicLadderTopicId(topic.id)) {
     generated = generateAcademicTopicQuestions(topic);

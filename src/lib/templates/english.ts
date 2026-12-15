@@ -4,7 +4,7 @@ export const ENGLISH_TEMPLATE: SubjectTemplate = {
   key: "english",
   title: "Professional English",
   subtitle: "Precis Writing, 5 Cs of Condensation, Indirect Speech Grammar & Technical Précis",
-  badge: "19TSH120A • 2 Topics",
+  badge: "19TSH120A & Comm • 4 Topics",
   accentColor: "teal",
   iconName: "BookText",
   defaultGoal: "Master clear, concise executive and technical summarization using the 5 Cs and 1/3rd length précis principles.",
@@ -125,6 +125,78 @@ export const ENGLISH_TEMPLATE: SubjectTemplate = {
       ],
       flashcards: [
         { id: "fc-eng-2", topicId: "eng-precis-practice", front: "Paragraph Rule for Precis", back: "Need NOT match source paragraph count; merge connected points into one cohesive narrative.", tag: "Structure" },
+      ],
+    },
+    {
+      id: "eng-grammar-voice",
+      chapterId: "eng-ch-1",
+      title: "Professional Grammar: Voice, Speech & Parallelism",
+      summary: "Active vs Passive voice control, indirect reported speech shifts, subject-verb agreement, and parallelism.",
+      estimatedMinutes: 25,
+      prerequisites: ["eng-precis-core"],
+      objectives: [
+        "Transform active executive sentences cleanly to passive voice and vice versa without changing tense.",
+        "Eliminate comma splices, dangling modifiers, and faulty parallelism in technical drafts.",
+      ],
+      examTags: ["19TSH120A", "Workplace Grammar", "Placement Verbal"],
+      lesson: {
+        intuition: "Crisp grammar removes cognitive friction: matched parallel verbs and clear subjects let readers verify meaning on first glance.",
+        coreConcepts: [
+          "Subject-Verb Agreement ignores prepositional phrases ('Each of the servers reports...').",
+          "With 'neither A nor B', the verb agrees with the closer subject B.",
+          "Dangling modifiers happen when the opening participle's implied agent differs from the main clause subject.",
+        ],
+        workedExample: {
+          problem: "Fix: 'Latency spiked at 09:00, our autoscaler added four pods.'",
+          steps: [
+            "Spot the comma splice joining two independent clauses.",
+            "Insert a coordinator (', so') or replace comma with a semicolon (';').",
+          ],
+          answer: "Latency spiked at 09:00, so our autoscaler added four pods.",
+        },
+        realWorldLink: "Eliminates ambiguity in incident postmortems, RFC design reviews, and architecture proposals.",
+        commonMistake: "Allowing plural nouns inside 'of ...' phrases to pull a singular head noun into a plural verb.",
+        checkQuestion: "Why is 'Having crashed at midnight, the engineer restarted the node' ambiguous or incorrect?",
+      },
+      questions: [],
+      flashcards: [
+        { id: "fc-eng-3", topicId: "eng-grammar-voice", front: "Parallelism Rule", back: "Items linked by 'and/or' in lists or comparisons must share matching grammatical structure.", tag: "Syntax" },
+      ],
+    },
+    {
+      id: "eng-tech-writing",
+      chapterId: "eng-ch-1",
+      title: "Technical Writing, BLUF Emails & Abstracts",
+      summary: "Bottom-Line-Up-Front executive messaging, SRS precision, quantified engineering claims, and paper abstracts.",
+      estimatedMinutes: 20,
+      prerequisites: ["eng-grammar-voice"],
+      objectives: [
+        "Lead stakeholder emails using Bottom Line Up Front (BLUF) clarity.",
+        "Replace subjective adjectives with measurable engineering thresholds and testable acceptance criteria.",
+      ],
+      examTags: ["Technical Writing", "Executive Communication"],
+      lesson: {
+        intuition: "Professional writing prioritizes decision speed and verifiability—lead with the headline metric or ask, then show evidence.",
+        coreConcepts: [
+          "BLUF opens with decision/impact/action before background chronology.",
+          "Engineering claims replace 'much faster' with measured latency/throughput ('p95 dropped from 420 ms to 95 ms').",
+          "Abstracts standalone (~150–250 words) covering problem, method, key result, and impact.",
+        ],
+        workedExample: {
+          problem: "Upgrade vague status note 'We fixed the slow server' into an executive engineering bullet.",
+          steps: [
+            "Add specific component and measured quantitative improvement.",
+            "Include deployment verification scope.",
+          ],
+          answer: "Reduced checkout API p95 latency from 420 ms to 95 ms at 1,000 RPS via Postgres composite indexing (verified in production).",
+        },
+        realWorldLink: "Directly governs Jira RFCs, IEEE/ACM paper abstracts, client updates, and B.Tech project reports.",
+        commonMistake: "Writing ambiguous requirements ('should run fast sometimes') that QA cannot turn into pass/fail tests.",
+        checkQuestion: "Why must a technical abstract never contain dangling section pointers like 'seen later in Section 4'?",
+      },
+      questions: [],
+      flashcards: [
+        { id: "fc-eng-4", topicId: "eng-tech-writing", front: "BLUF Structure", back: "Bottom Line Up Front: place the core decision, status, or impact in sentence 1.", tag: "Communication" },
       ],
     },
   ],
