@@ -139,8 +139,8 @@ const EXTRA_PAGE_TITLES: Partial<Record<ActiveTab, string>> = {
 };
 
 export function MasterAiWorkspace() {
-  const [dark, setDark] = useState(true);
-  const [uiPalette, setUiPalette] = useState<UiPaletteId>("nebula-violet");
+  const [dark, setDark] = useState(false);
+  const [uiPalette, setUiPalette] = useState<UiPaletteId>("editorial-studio");
   const [paletteMenuOpen, setPaletteMenuOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [tab, setTab] = useState<ActiveTab>("dashboard");
@@ -524,15 +524,17 @@ export function MasterAiWorkspace() {
         color: "var(--text-primary)",
       }}
     >
-      {/* Subtle Illuminated Ambient Light Orbs for Crystal Glass Refraction */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-      >
-        <div className="absolute -left-28 -top-24 h-[440px] w-[440px] rounded-full bg-[#56E2C5]/10 blur-[110px]" />
-        <div className="absolute -right-24 top-1/3 h-[420px] w-[420px] rounded-full bg-[#2563EB]/12 blur-[120px]" />
-        <div className="absolute left-1/3 -bottom-28 h-[380px] w-[380px] rounded-full bg-[#56E2C5]/8 blur-[110px]" />
-      </div>
+      {/* Subtle Illuminated Ambient Light Orbs for Non-Editorial Glass Palettes */}
+      {uiPalette !== "editorial-studio" && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        >
+          <div className="absolute -left-28 -top-24 h-[440px] w-[440px] rounded-full bg-[rgba(var(--accent-rgb),0.1)] blur-[110px]" />
+          <div className="absolute -right-24 top-1/3 h-[420px] w-[420px] rounded-full bg-[rgba(var(--accent-secondary-rgb),0.12)] blur-[120px]" />
+          <div className="absolute left-1/3 -bottom-28 h-[380px] w-[380px] rounded-full bg-[rgba(var(--accent-rgb),0.08)] blur-[110px]" />
+        </div>
+      )}
 
       {/* Subtle Illuminated Screen Edge & 4-Corner Optical Lighting */}
       <div aria-hidden="true" className="master-edge-lighting-frame" />
@@ -547,27 +549,25 @@ export function MasterAiWorkspace() {
           />
           <aside className="master-glass-readable relative z-10 flex h-full w-72 flex-col justify-between overflow-y-auto rounded-none border-r border-white/10 p-5">
             <div className="space-y-5">
-              <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                <div className="master-logo-glass inline-flex items-center rounded-xl px-3 py-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/master-ai-logo.png"
-                    alt="MASTER AI"
-                    className="h-4 w-auto object-contain"
-                  />
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
+                <div className="inline-flex items-center gap-1.5 px-1 py-1">
+                  <span className="text-xl font-bold leading-none text-[#DF3B26]">*</span>
+                  <span className="font-display text-base font-bold tracking-tight">
+                    master<span className="font-normal">ai.</span>
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileNavOpen(false)}
                   aria-label="Close navigation menu"
-                  className="rounded-md p-1.5 hover:bg-white/10"
+                  className="rounded-md p-1.5 hover:bg-black/5"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#56E2C5]" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--accent-mint)]" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -677,13 +677,12 @@ export function MasterAiWorkspace() {
       {/* Template Architectural Top Bar */}
       <header className="master-glass-header sticky top-0 z-30">
         <div className="mx-auto flex h-16 sm:h-20 max-w-[1440px] items-center justify-between gap-1.5 sm:gap-3 px-2 sm:px-6 xl:px-8">
-          {/* Left: Brand Mark */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="shrink-0 rounded-md border border-white/15 p-1.5 lg:hidden"
+              className="shrink-0 rounded-md border border-[var(--border-subtle)] p-1.5 lg:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -691,18 +690,21 @@ export function MasterAiWorkspace() {
               type="button"
               onClick={() => navigateTo("dashboard")}
               aria-label={`MASTER AI Home — ${activePageTitle}`}
-              className="master-logo-glass inline-flex items-center rounded-lg sm:rounded-xl px-1.5 py-1 sm:px-3 sm:py-2 transition hover:border-[#56E2C5]/60 shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 sm:px-2 sm:py-1.5 transition hover:opacity-80 shrink-0"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/master-ai-logo.png"
-                alt="MASTER AI"
-                className="h-[9px] max-w-[102px] sm:h-3.5 sm:max-w-none lg:h-4 w-auto object-contain"
-              />
+              <span
+                aria-hidden="true"
+                className="text-xl sm:text-2xl font-bold leading-none text-[#DF3B26]"
+              >
+                *
+              </span>
+              <span className="font-display text-sm sm:text-base font-bold tracking-tight">
+                master<span className="font-normal">ai.</span>
+              </span>
             </button>
           </div>
 
-          {/* Center: Sleek Pill Template Navigation */}
+          {/* Center: Clean Editorial / Studio Navigation */}
           <nav
             className="hidden lg:flex flex-1 min-w-0 items-center justify-center gap-1 xl:gap-1.5 px-1"
             aria-label="Primary Navigation"
@@ -716,8 +718,8 @@ export function MasterAiWorkspace() {
                   onClick={() => navigateTo(item.id)}
                   className={`relative shrink-0 rounded-full px-2 xl:px-2.5 py-1 text-[11px] xl:text-xs font-medium transition-all whitespace-nowrap ${
                     active
-                      ? "border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-mint)] shadow-[0_0_16px_rgba(var(--accent-rgb),0.18)]"
-                      : "border border-transparent hover:bg-white/5 hover:text-[var(--text-primary)]"
+                      ? "border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent-mint)]"
+                      : "border border-transparent hover:bg-[rgba(var(--accent-rgb),0.06)] hover:text-[var(--text-primary)]"
                   }`}
                   style={active ? undefined : { color: "var(--text-secondary)" }}
                 >
@@ -730,7 +732,7 @@ export function MasterAiWorkspace() {
           {/* Right: Search, Voice Toggle, Alerts, Profile, Palette, Theme, CTA */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <div className="relative hidden 2xl:block w-44">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#56E2C5]" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--accent-mint)]" />
               <input
                 type="text"
                 value={searchQuery}
@@ -746,7 +748,7 @@ export function MasterAiWorkspace() {
                       key={hit.id}
                       type="button"
                       onClick={hit.onSelect}
-                      className="flex w-full flex-col rounded-md px-3 py-2 text-left text-xs hover:bg-[#56E2C5]/15"
+                      className="flex w-full flex-col rounded-md px-3 py-2 text-left text-xs hover:bg-[rgba(var(--accent-rgb),0.12)]"
                     >
                       <span className="font-semibold">{hit.title}</span>
                       <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
@@ -764,8 +766,8 @@ export function MasterAiWorkspace() {
               title="Always-On Friendly Mature Male Website Voice"
               className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1.5 font-mono text-[10px] font-medium transition ${
                 alwaysOnVoice
-                  ? "border-[#56E2C5]/45 bg-[#56E2C5]/10 text-[#56E2C5]"
-                  : "border-white/15 bg-white/5 text-[#89949E]"
+                  ? "border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.1)] text-[var(--accent-mint)]"
+                  : "border-[var(--border-subtle)] bg-transparent text-[var(--text-muted)]"
               }`}
             >
               {alwaysOnVoice ? (
@@ -791,7 +793,7 @@ export function MasterAiWorkspace() {
               >
                 <Bell className="h-3.5 w-3.5" />
                 {notifications.length > 0 && (
-                  <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#56E2C5]" />
+                  <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent-mint)]" />
                 )}
               </button>
               {notificationsOpen && (
@@ -828,7 +830,7 @@ export function MasterAiWorkspace() {
                 aria-label="Learner access and profile menu"
                 className="master-card-elevated inline-flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[11px] font-medium"
               >
-                <User className="h-3.5 w-3.5 text-[#56E2C5]" />
+                <User className="h-3.5 w-3.5 text-[var(--accent-mint)]" />
                 {authState?.authenticated && (
                   <span className="h-1.5 w-1.5 rounded-full bg-[#A3E635]" title="Signed session active" />
                 )}
@@ -920,7 +922,7 @@ export function MasterAiWorkspace() {
                 <div className="master-glass-readable fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] max-w-64 rounded-xl p-2 shadow-2xl z-50 space-y-1">
                   <div className="px-2 py-1 text-[11px] font-bold flex items-center justify-between">
                     <span>Color Palette Studio</span>
-                    <span className="font-mono text-[9px] uppercase text-[#56E2C5]">
+                    <span className="font-mono text-[9px] uppercase text-[var(--accent-mint)]">
                       {dark ? "Dark" : "Light"}
                     </span>
                   </div>
@@ -932,13 +934,18 @@ export function MasterAiWorkspace() {
                         type="button"
                         onClick={() => {
                           setUiPalette(pal.id);
+                          if (pal.id === "editorial-studio") {
+                            setDark(false);
+                          } else {
+                            setDark(true);
+                          }
                           writeTutorPrefs({ uiPalette: pal.id });
                           setPaletteMenuOpen(false);
                         }}
                         className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
                           active
-                            ? "bg-[#56E2C5]/15 text-[#56E2C5] font-semibold"
-                            : "hover:bg-white/8"
+                            ? "bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-mint)] font-semibold"
+                            : "hover:bg-[rgba(var(--accent-rgb),0.06)]"
                         }`}
                       >
                         <span className="truncate">{pal.name}</span>
@@ -975,10 +982,10 @@ export function MasterAiWorkspace() {
             <button
               type="button"
               onClick={() => navigateTo("mastery")}
-              className="hidden sm:inline-flex items-center gap-1.5 pl-1 text-xs font-medium transition hover:text-[#56E2C5]"
+              className="hidden sm:inline-flex items-center gap-1.5 border-b border-[var(--border-subtle)] pb-0.5 pl-1 text-xs font-medium transition hover:border-[var(--accent-mint)] hover:text-[var(--accent-mint)]"
             >
               <span>Start Learning</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-[#56E2C5]" />
+              <ArrowUpRight className="h-3.5 w-3.5 text-[var(--accent-mint)]" />
             </button>
           </div>
         </div>
@@ -1151,6 +1158,7 @@ export function MasterAiWorkspace() {
                   onToggleTask={handleToggleTask}
                   onOpenExams={() => navigateTo("exams")}
                   onOpenTutor={() => navigateTo("tutor")}
+                  onOpenLibrary={() => navigateTo("library")}
                   onSolveProblem={(level, domain, problem) => {
                     setSolverSeed({ level, domain, problem, nonce: Date.now() });
                     navigateTo("solver");
@@ -1291,10 +1299,62 @@ export function MasterAiWorkspace() {
           )}
         </main>
 
+      {/* Editorial Studio Footer matching reference template */}
+      <footer className="relative z-10 border-t border-[var(--border-subtle)] pb-24 lg:pb-10">
+        <div className="mx-auto max-w-[1380px] px-4 sm:px-8 pt-10 space-y-8">
+          <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+            <button
+              type="button"
+              onClick={() => navigateTo("dashboard")}
+              className="inline-flex items-center gap-2 text-left"
+            >
+              <span className="text-2xl font-bold leading-none text-[#DF3B26]">*</span>
+              <span className="font-display text-lg font-bold tracking-tight">
+                master<span className="font-normal">ai.</span>
+              </span>
+            </button>
+            <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              More human potential.
+              <br />
+              Less passive studying.
+            </p>
+            <div className="flex flex-wrap items-center gap-4 text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              <button type="button" onClick={() => navigateTo("mastery")} className="hover:text-[var(--accent-mint)]">
+                Capabilities
+              </button>
+              <button type="button" onClick={() => navigateTo("library")} className="hover:text-[var(--accent-mint)]">
+                Courses (UG/PG/PhD)
+              </button>
+              <button type="button" onClick={() => navigateTo("tutor")} className="inline-flex items-center gap-1 hover:text-[var(--accent-mint)]">
+                AI Tutor <ArrowUpRight className="h-3 w-3" />
+              </button>
+              <button type="button" onClick={() => navigateTo("about")} className="inline-flex items-center gap-1 hover:text-[var(--accent-mint)]">
+                Team <ArrowUpRight className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-5 font-mono text-[10px] uppercase tracking-[0.16em]"
+            style={{ color: "var(--text-muted)" }}
+          >
+            <span>© 2026 MASTER AI. ALL RIGHTS RESERVED.</span>
+            <span>THOUGHTFULLY BUILT. ENDLESSLY CURIOUS.</span>
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              className="hover:text-[var(--accent-mint)]"
+            >
+              BACK TO TOP ↑
+            </button>
+          </div>
+        </div>
+      </footer>
+
       {/* Mobile Bottom Dock Navigation for Ergonomic Phone Access */}
       <nav
         aria-label="Mobile Quick Navigation"
-        className="mobile-bottom-dock master-glass-header fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-white/15 px-2 pt-2 lg:hidden"
+        className="mobile-bottom-dock master-glass-header fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] px-2 pt-2 lg:hidden"
       >
         {(
           [

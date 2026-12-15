@@ -9,7 +9,7 @@ import {
   BookOpen,
   BookText,
   Calculator,
-  CalendarClock,
+  Check,
   CheckCircle2,
   Circle,
   Cog,
@@ -20,11 +20,15 @@ import {
   Languages,
   Leaf,
   Lightbulb,
+  MessageSquare,
+  Minus,
   Plus,
+  Scan,
+  Search,
   Sparkles,
+  Workflow,
 } from "lucide-react";
 import { ACADEMIC_BANDS, getAcademicBand } from "@/lib/academicLadder";
-import { CyberneticPortraitStage } from "./CyberneticPortraitStage";
 import type {
   AcademicLevelId,
   ExamProfile,
@@ -78,9 +82,79 @@ interface DashboardViewProps {
   onToggleTask: (taskId: string) => Promise<void>;
   onOpenExams: () => void;
   onOpenTutor?: () => void;
+  onOpenLibrary?: () => void;
   onSolveProblem: (level: AcademicLevelId, domain: string, problem: string) => void;
   onAskTutor: (topic: TopicNode) => void;
 }
+
+const POSSIBILITY_TABS = [
+  {
+    id: "notes",
+    label: "Your knowledge, connected",
+    headline: "The answer is already in your syllabus.",
+    description:
+      "Make scattered Google Drive lecture notes, Gemini free-tier study guides, and formulas accessible through one grounded AI Tutor.",
+    cta: "Explore Drive & Gemini Notes",
+    query: "Derive the moment of inertia formula from PYB101A physics notes",
+    cardKicker: "KNOWLEDGE ASSISTANT",
+    cardTitle: "A clear path, from first concept to verified mastery.",
+    bullets: [
+      "Grounds steps directly in 9 Drive folders + Gemini Free-Tier guides",
+      "Computes exact fractions, integrals, matrices, and CIDR subnets",
+      "Speaks explanations clearly with hands-free voice control",
+    ],
+    sourceLabel: "Synced Drive + Gemini KB",
+  },
+  {
+    id: "drills",
+    label: "Busywork, handled",
+    headline: "Practice targeted questions, not generic filler.",
+    description:
+      "Turn passive reading into 108+ diagnostic MCQs per topic spanning Foundation, Application, Synthesis, and Challenge difficulty.",
+    cta: "Launch Timed Exam Prep",
+    query: "Generate 5 challenge MCQs on Scaled Dot-Product Attention & LoRA",
+    cardKicker: "ADAPTIVE ASSESSMENT",
+    cardTitle: "Independent problem solving across 4 rigor levels.",
+    bullets: [
+      "108+ topic-specific questions across AI/ML, English, Cyber & STEM",
+      "Explains misconceptions cleanly instead of just grading right/wrong",
+      "Syncs mastery status directly into Exam Readiness analytics",
+    ],
+    sourceLabel: "Tiered Question Bank",
+  },
+  {
+    id: "ladder",
+    label: "Class 6 through Ph.D mastery",
+    headline: "One platform across every academic stage.",
+    description:
+      "Move seamlessly from middle-school arithmetic to B.Tech engineering, M.Tech generative AI, and Ph.D causal inference.",
+    cta: "Browse All 28 Degree Tracks",
+    query: "Open B.Tech ECE signals, Z-Transform & Routh-Hurwitz stability roadmap",
+    cardKicker: "DEGREE ARCHITECTURE",
+    cardTitle: "Structured prerequisites without blind gaps.",
+    bullets: [
+      "Topologically ordered roadmaps keep prerequisites verified first",
+      "Step-by-step solver handles calculus, circuits, physics, and logic",
+      "Zero-Trust firewall + Passkey Vault protect workspace keys locally",
+    ],
+    sourceLabel: "Class 6 -> Ph.D Ladder",
+  },
+] as const;
+
+const FAQ_ITEMS = [
+  {
+    q: "How does MASTER AI ground answers accurately in my syllabus and notes?",
+    a: "Every query is checked against our deterministic math/logic solver and our indexed knowledge base of your Google Drive folders (PYB101A, CYB102A, MTF101B, CSF106B, 19TSH120A) and Free-Tier Google Gemini subject guides before reaching Groq, Gemini, or ChatGPT.",
+  },
+  {
+    q: "Do I get 100+ questions per concept across AI/ML, English, Cybersecurity, and core STEM?",
+    a: "Yes. Every core topic across Mathematics, Physics, Chemistry, CS, AI & Machine Learning, Professional English, Cybersecurity & Networks, and all Class 6 through Ph.D tracks generates 108+ MCQs spanning Foundation, Application, Synthesis, and Challenge tiers.",
+  },
+  {
+    q: "How do you approach data security and API privacy?",
+    a: "Provider keys remain strictly server-side or inside your salted scrypt-protected Passkey Vault. Requests pass through Zero-Trust input inspection, prototype-pollution filtering, sliding-window rate limits, CSP, and X-Frame-Options: DENY headers.",
+  },
+];
 
 function TemplateIcon({
   name,
@@ -125,7 +199,6 @@ export function DashboardView({
   streakDays,
   dailyGoalMinutes,
   minutesStudiedToday,
-  dark,
   onStartLearning,
   onSelectJourney,
   onStartTemplate,
@@ -133,17 +206,18 @@ export function DashboardView({
   onToggleTask,
   onOpenExams,
   onOpenTutor,
+  onOpenLibrary,
   onSolveProblem,
   onAskTutor,
 }: DashboardViewProps) {
   const [selectedBandId, setSelectedBandId] = useState<AcademicLevelId>("class-6");
   const [launchingLadderId, setLaunchingLadderId] = useState<string | null>(null);
-  const [customSubject, setCustomSubject] = useState("");
-  const [customLevel, setCustomLevel] = useState<
-    "beginner" | "intermediate" | "advanced"
-  >("beginner");
-  const [customGoal, setCustomGoal] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [possibilityIndex, setPossibilityIndex] = useState(0);
+  const [assistantPrompt, setAssistantPrompt] = useState("");
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [nextChapterTopic, setNextChapterTopic] = useState("");
+  const [nextChapterLevel, setNextChapterLevel] = useState<AcademicLevelId>("btech");
+  const [nextChapterGoal, setNextChapterGoal] = useState("");
 
   // Real metrics derived strictly from backend store
   const totalTopics = journeys.reduce((acc, j) => acc + j.topics.length, 0);
@@ -159,18 +233,14 @@ export function DashboardView({
     Math.round((minutesStudiedToday / Math.max(1, dailyGoalMinutes)) * 100)
   );
 
-  // 1. Continue Learning target
   const continueJourney = journeys[0];
   const continueTopicId = continueJourney
     ? continueJourney.recommendedOrder.find(
         (id) => continueJourney.mastery[id]?.status !== "mastered"
       ) || continueJourney.recommendedOrder[0]
     : undefined;
-  const continueTopic = continueJourney?.topics.find(
-    (t) => t.id === continueTopicId
-  );
+  const continueTopic = continueJourney?.topics.find((t) => t.id === continueTopicId);
 
-  // 6. Weak Topics derived from real verified assessments
   const weakTopics = journeys.flatMap((j) =>
     j.topics
       .filter((t) => {
@@ -188,426 +258,672 @@ export function DashboardView({
       }))
   );
 
-  // 7. Recommended next lessons across journeys in topological order
-  const recommendedLessons = journeys
-    .map((j) => {
-      const nextId = j.recommendedOrder.find(
-        (id) => j.mastery[id]?.status !== "mastered"
-      );
-      const t = j.topics.find((item) => item.id === nextId);
-      return t ? { journey: j, topic: t } : null;
-    })
-    .filter((item): item is { journey: LearningJourney; topic: TopicNode } =>
-      Boolean(item)
-    )
-    .slice(0, 4);
-
-  // 8. Recent assessments (topic assessments with attempts > 0 + mock exam attempts)
-  const topicAssessments = journeys
-    .flatMap((j) =>
-      j.topics
-        .filter((t) => (j.mastery[t.id]?.attempts ?? 0) > 0)
-        .map((t) => ({
-          id: `${j.id}-${t.id}`,
-          title: t.title,
-          subtitle: j.subject,
-          score: j.mastery[t.id].lastScore,
-          status: j.mastery[t.id].status,
-          at: j.mastery[t.id].lastReviewedAt,
-        }))
-    )
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 4);
+  const topicAssessmentsCount = journeys.reduce(
+    (acc, j) =>
+      acc + j.topics.filter((t) => (j.mastery[t.id]?.attempts ?? 0) > 0).length,
+    0
+  );
 
   const pendingTasks = studyTasks.filter((t) => !t.completed);
+  const activePossibility = POSSIBILITY_TABS[possibilityIndex] || POSSIBILITY_TABS[0];
 
-  async function handleCustomSubmit(e: React.FormEvent) {
+  function handleNextChapterSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!customSubject.trim()) return;
-    setCreating(true);
-    try {
-      await onCreateCustomJourney(
-        customSubject.trim(),
-        customLevel,
-        customGoal.trim()
-      );
-      setCustomSubject("");
-      setCustomGoal("");
-    } finally {
-      setCreating(false);
-    }
+    const problemText =
+      nextChapterGoal.trim() ||
+      nextChapterTopic.trim() ||
+      "Explain scaled dot-product attention with a concrete numerical example";
+    onSolveProblem(nextChapterLevel, nextChapterTopic.trim() || "General STEM", problemText);
   }
 
   return (
-    <div className="min-w-0 max-w-full space-y-10">
-      {/* Unified Crystal-Glass Hero: Centered Copy + Seamlessly Blended High-Contrast Portrait */}
-      <section className="master-card relative mx-auto max-w-[1260px] overflow-hidden rounded-3xl px-5 py-7 sm:px-10 sm:py-9 lg:px-12 lg:py-10">
-        {/* Soft Crystal Inner Ambient Aura Behind Portrait */}
+    <div className="min-w-0 max-w-full space-y-14 sm:space-y-16">
+      {/* ===================================================================== */}
+      {/* HERO SECTION — Editorial Studio Headline + Infinity Artwork Showcase  */}
+      {/* ===================================================================== */}
+      <section className="mx-auto max-w-[1280px] space-y-6 pt-2">
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-10 top-1/2 h-[420px] w-[420px] -translate-y-1/2 rounded-full blur-3xl"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(var(--accent-rgb), 0.16) 0%, rgba(var(--accent-secondary-rgb), 0.1) 45%, transparent 72%)",
-          }}
-        />
+          className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]"
+          style={{ color: "var(--text-muted)" }}
+        >
+          <span className="inline-flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#DF3B26]" />
+            Human Ambition. Machine Intelligence. — Welcome back, {learnerName}
+          </span>
+          <span>Independent AI Studio — Est. 2026</span>
+        </div>
 
-        {/* Top Aligned Stage: Left Copy + Actions | Right Blended Bright Portrait */}
-        <div className="relative z-10 grid items-center gap-6 md:grid-cols-[1.06fr_0.94fr] lg:gap-10">
-          <div className="min-w-0 flex flex-col items-center text-center md:items-start md:text-left mx-auto md:mx-0 max-w-xl">
-            <div data-gsap="hero-stagger" className="inline-flex items-center gap-2.5 rounded-full border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.1)] px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--accent-mint)]">
-              <span
-                aria-hidden="true"
-                className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--accent-mint)] animate-pulse"
-              />
-              Welcome back, {learnerName} • 3-AI Mature Male Voice Live
-            </div>
-
-            <h1 data-gsap="hero-stagger" className="hero-headline mt-5">
-              Learn anything.
+        <div className="grid items-end gap-6 md:grid-cols-[1.3fr_0.7fr]">
+          <div>
+            <h1 data-gsap="hero-stagger" className="hero-headline">
+              Think bigger.
               <br />
-              <span className="hero-headline__italic">Master</span> everything.
+              Learn <span className="hero-headline__italic">smarter.</span>
+              <span className="ml-3 inline-block align-middle text-[0.65em] text-[#DF3B26]">
+                *
+              </span>
             </h1>
-
             <p
               data-gsap="hero-stagger"
-              className="mt-5 max-w-[44ch] text-sm sm:text-[15px] leading-[1.75]"
+              className="mt-5 max-w-[44ch] text-xs sm:text-sm leading-relaxed"
               style={{ color: "var(--text-secondary)" }}
             >
-              Intelligent STEM &amp; AI mastery platform where adaptive roadmaps,
-              friendly mature male voice tutoring, and timed exam prep converge
-              across Class 6 through Ph.D.
+              Make AI your unfair academic advantage. We turn complex mathematics, AI/ML,
+              engineering notes, and exam prep into crisp roadmaps that move your mastery forward.
             </p>
-
-            <div data-gsap="hero-stagger" className="mt-7 flex flex-wrap items-center justify-center md:justify-start gap-3 sm:gap-4">
-              <button
-                type="button"
-                onClick={() => onStartLearning(continueJourney?.id)}
-                className="master-btn-primary inline-flex items-center gap-2.5 rounded-xl px-5 py-3 text-xs uppercase tracking-wider"
-              >
-                <span>Start Learning</span>
-                <ArrowUpRight className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenTutor?.()}
-                className="master-card-elevated inline-flex items-center gap-1.5 rounded-xl px-4 py-3 text-xs font-medium tracking-wide transition hover:border-[var(--border-strong)] hover:text-[var(--accent-mint)]"
-                style={{ color: "var(--text-primary)" }}
-              >
-                <span>Open AI Tutor</span>
-                <ArrowDown className="h-3.5 w-3.5 text-[var(--accent-mint)]" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onSolveProblem("btech", "Mathematics", "Solve 2x^2 - 7x + 3 = 0")
-                }
-                className="master-card-elevated inline-flex items-center gap-2 rounded-xl px-3.5 py-3 font-mono text-[11px] uppercase tracking-wider transition hover:border-[var(--border-strong)] hover:text-[var(--accent-mint)]"
-              >
-                <Calculator className="h-3.5 w-3.5 text-[var(--accent-mint)]" />
-                <span>Problem Solver</span>
-              </button>
-            </div>
           </div>
 
-          <div data-gsap="parallax-portrait" className="mx-auto w-full max-w-[480px]">
-            <CyberneticPortraitStage
-              showCoreBar={false}
-              onActivateTutor={() => onOpenTutor?.()}
-            />
+          <div className="flex flex-wrap items-center gap-2.5 md:justify-end">
+            <button
+              type="button"
+              onClick={() => onStartLearning(continueJourney?.id)}
+              className="master-btn-primary inline-flex items-center gap-3 rounded-sm px-5 py-3 text-xs font-semibold tracking-wide"
+            >
+              <span>Explore what&apos;s possible</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenTutor?.()}
+              className="master-card-elevated inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] px-4 py-3 text-xs font-semibold transition hover:border-[var(--accent-mint)] hover:text-[var(--accent-mint)]"
+            >
+              <span>AI Tutor</span>
+            </button>
           </div>
         </div>
 
-        {/* Bottom Evenly Aligned Telemetry Strip + MASTER AI CORE Row */}
-        <div className="relative z-10 mt-6 grid items-stretch gap-4 border-t border-white/12 pt-5 md:grid-cols-[1.06fr_0.94fr] lg:gap-10">
-          {/* Left Aligned Crystal Telemetry Card */}
-          <dl className="master-card-elevated grid grid-cols-3 items-center gap-2 sm:gap-5 rounded-xl px-3 py-3.5 sm:px-5">
-            <div className="flex flex-col gap-0.5">
-              <dt className="font-mono text-xl sm:text-2xl font-semibold tracking-tight">
-                {String(templates.length).padStart(2, "0")}+
-              </dt>
-              <dd className="font-mono text-[9px] uppercase tracking-[0.14em] leading-snug text-[#89949E]">
-                Pre-set STEM &amp;
-                <br />
-                AI Tracks
-              </dd>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <dt className="font-mono text-xl sm:text-2xl font-semibold tracking-tight text-[#56E2C5]">
-                {overallProgressPct}%
-              </dt>
-              <dd className="font-mono text-[9px] uppercase tracking-[0.14em] leading-snug text-[#89949E]">
-                Mastery
-                <br />
-                {masteredTopics}/{totalTopics} Verified
-              </dd>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <dt className="font-mono text-xl sm:text-2xl font-semibold tracking-tight">
-                {streakDays}d
-              </dt>
-              <dd className="font-mono text-[9px] uppercase tracking-[0.14em] leading-snug text-[#89949E]">
-                Goal {goalPct}%
-                <br />
-                {minutesStudiedToday}/{dailyGoalMinutes}m Daily
-              </dd>
-            </div>
-          </dl>
-
-          {/* Right Aligned Crystal MASTER AI CORE Bar */}
-          <button
-            type="button"
-            onClick={() => onOpenTutor?.()}
-            className="master-card-elevated flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-white/15 border-l-2 border-l-[#56E2C5] px-4 py-3.5 sm:px-5 text-left transition hover:border-[#56E2C5]/60"
+        {/* Sculptural Infinity Ribbon Banner matching reference hero visual */}
+        <div
+          data-gsap="parallax-portrait"
+          className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-gradient-to-br from-[#EFECE6] via-[#E1DDD4] to-[#CFCBC1] h-[240px] sm:h-[310px] md:h-[360px]"
+        >
+          <svg
+            viewBox="0 0 1200 420"
+            preserveAspectRatio="xMidYMid slice"
+            aria-hidden="true"
+            className="h-full w-full"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full bg-[#56E2C5] shadow-[0_0_8px_rgba(86,226,197,0.8)] animate-pulse"
-              />
-              <div className="min-w-0">
-                <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#56E2C5]">
-                  MASTER AI CORE
-                </div>
-                <div className="truncate text-xs sm:text-sm font-semibold">
-                  3-AI • Mature Male Voice
-                </div>
-              </div>
-            </div>
+            <defs>
+              <linearGradient id="ribbonMetalLight" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
+                <stop offset="50%" stopColor="#B8B5AD" stopOpacity="0.78" />
+                <stop offset="100%" stopColor="#2A2A27" stopOpacity="0.88" />
+              </linearGradient>
+              <linearGradient id="ribbonCrimson" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#B91C1C" />
+                <stop offset="50%" stopColor="#DF3B26" />
+                <stop offset="100%" stopColor="#991B1B" />
+              </linearGradient>
+            </defs>
+            <rect width="1200" height="420" fill="url(#bgStudioGrad)" opacity="0" />
+            {/* Layered silver brushed strands forming infinity geometry */}
+            {Array.from({ length: 14 }).map((_, idx) => {
+              const offset = (idx - 7) * 5.2;
+              return (
+                <path
+                  key={idx}
+                  d={`M ${240 + offset},210 C ${240 + offset},${60 + offset * 0.7} ${480 + offset},${60 + offset * 0.7} 600,210 C ${720 + offset},${360 - offset * 0.7} ${960 + offset},${360 - offset * 0.7} ${960 + offset},210 C ${960 + offset},${60 + offset * 0.7} ${720 + offset},${60 + offset * 0.7} 600,210 C ${480 + offset},${360 - offset * 0.7} ${240 + offset},${360 - offset * 0.7} ${240 + offset},210 Z`}
+                  fill="none"
+                  stroke={idx % 4 === 2 ? "url(#ribbonCrimson)" : "url(#ribbonMetalLight)"}
+                  strokeWidth={idx % 4 === 2 ? 12 : 2.2}
+                  strokeOpacity={idx % 4 === 2 ? 0.92 : 0.65}
+                />
+              );
+            })}
+          </svg>
 
-            <div className="flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.15em] text-[#89949E]">
-              <span>CLASS 6 → PH.D</span>
-              <span className="h-3 w-px bg-white/15" aria-hidden="true" />
-              <span className="text-[#A3E635]">WAF // ACTIVE</span>
+          {/* Bottom-left frosted studio badge matching Image 5 */}
+          <div className="absolute bottom-4 left-4 rounded-sm border border-[#1B1B19]/15 bg-[#F6F4EF]/90 px-4 py-2.5 backdrop-blur-md">
+            <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#56544E]">
+              01 / INTELLIGENCE, REIMAGINED
             </div>
-          </button>
+            <div className="text-xs font-medium text-[#1B1B19]">
+              A new way of connecting concepts.
+            </div>
+          </div>
+
+          {/* Bottom-right down-scroll cue */}
+          <a
+            href="#section-what-we-do"
+            aria-label="Scroll to capabilities"
+            className="absolute bottom-4 right-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#1B1B19]/20 bg-[#F6F4EF]/90 text-[#1B1B19] transition hover:bg-[#DF3B26] hover:text-white"
+          >
+            <ArrowDown className="h-4 w-4" />
+          </a>
+        </div>
+
+        {/* Clean Live Telemetry Strip + Micro Tagline Row */}
+        <div className="grid gap-3 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-4">
+          <div className="flex items-baseline justify-between border-b sm:border-b-0 sm:border-r border-[var(--border-subtle)] pb-2 sm:pb-0 sm:pr-4">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--text-muted)" }}>
+              Tracks Ready
+            </span>
+            <span className="font-mono text-base font-bold">{String(templates.length).padStart(2, "0")}+</span>
+          </div>
+          <div className="flex items-baseline justify-between border-b sm:border-b-0 sm:border-r border-[var(--border-subtle)] pb-2 sm:pb-0 sm:pr-4">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--text-muted)" }}>
+              Verified Mastery
+            </span>
+            <span className="font-mono text-base font-bold text-[#DF3B26]">
+              {overallProgressPct}% ({masteredTopics}/{totalTopics})
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between border-b sm:border-b-0 sm:border-r border-[var(--border-subtle)] pb-2 sm:pb-0 sm:pr-4">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--text-muted)" }}>
+              Daily Goal ({goalPct}%)
+            </span>
+            <span className="font-mono text-base font-bold">
+              {streakDays}d • {minutesStudiedToday}/{dailyGoalMinutes}m
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--text-muted)" }}>
+              Security &amp; Ladder
+            </span>
+            <span className="font-mono text-[11px] font-semibold text-[#15803d]">
+              WAF ACTIVE • 6th → Ph.D
+            </span>
+          </div>
         </div>
       </section>
 
-      {/* Infinite Animated Motion Capabilities Ticker */}
-      <div className="master-ticker-wrap" aria-label="Platform capabilities">
-        <div className="master-ticker-track">
-          <span>
-            Adaptive AI Mastery &nbsp;✦&nbsp; Friendly Mature Male Voice Tutor &nbsp;✦&nbsp;
-            {templates.length} STEM &amp; AI Pre-Templates &nbsp;✦&nbsp; Class 6 to Ph.D
-            Curriculum &nbsp;✦&nbsp; 3-AI Verification Consensus &nbsp;✦&nbsp; Zero-Trust
-            WAF Security &nbsp;✦&nbsp;
-          </span>
-          <span aria-hidden="true">
-            Adaptive AI Mastery &nbsp;✦&nbsp; Friendly Mature Male Voice Tutor &nbsp;✦&nbsp;
-            {templates.length} STEM &amp; AI Pre-Templates &nbsp;✦&nbsp; Class 6 to Ph.D
-            Curriculum &nbsp;✦&nbsp; 3-AI Verification Consensus &nbsp;✦&nbsp; Zero-Trust
-            WAF Security &nbsp;✦&nbsp;
-          </span>
-        </div>
-      </div>
-
-      {/* 01 // Workspace Snapshot */}
-      <section data-gsap="reveal" className="space-y-4">
-        <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-          <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#56E2C5]">
-            01 // Learning Telemetry &amp; Resume
+      {/* ===================================================================== */}
+      {/* 01 — WHAT WE DO ("Big ideas. Real-world impact." + Pre-set Tracks)    */}
+      {/* ===================================================================== */}
+      <section id="section-what-we-do" data-gsap="reveal" className="mx-auto max-w-[1280px] space-y-10">
+        <div className="grid gap-4 md:grid-cols-[0.3fr_0.7fr] items-start">
+          <div
+            className="font-mono text-[10px] uppercase tracking-[0.18em]"
+            style={{ color: "var(--text-muted)" }}
+          >
+            01 — WHAT WE DO
           </div>
-          <span className="font-mono text-[10px] text-[#75828E]">
-            Live Backend State
-          </span>
+          <div>
+            <h2 className="editorial-section-title">
+              Big ideas.
+              <br />
+              <span className="editorial-section-title__italic">Real-world impact.</span>
+            </h2>
+            <p className="mt-3 max-w-md text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              Not AI for the sake of AI. The right intelligence, applied cleanly to the
+              subjects, labs, and examinations that matter.
+            </p>
+          </div>
         </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          {/* Card 1: Continue Learning */}
-          <div className="master-card rounded-2xl p-5 flex flex-col justify-between space-y-3">
-            <div>
-              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#56E2C5]">
-                Continue Learning
+
+        {/* 3 Hairline Studio Cards (Resume / Exam Prep / Daily Focus) matching Image 4 */}
+        <div className="grid border-t border-b border-[var(--border-subtle)] md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)]">
+          {/* Pillar / 01: Continue Learning */}
+          <div className="flex flex-col justify-between p-6 space-y-6 bg-[rgba(var(--accent-secondary-rgb),0.015)]">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  / 01
+                </span>
+                <Scan className="h-4 w-4 text-[#DF3B26]" />
               </div>
-              {continueJourney && continueTopic ? (
-                <>
-                  <h2 className="mt-1.5 text-sm font-bold">{continueTopic.title}</h2>
-                  <p className="mt-1 line-clamp-2 text-xs" style={{ color: "var(--text-secondary)" }}>
-                    {continueJourney.subject} • {continueTopic.summary}
-                  </p>
-                </>
-              ) : (
-                <p className="mt-2 text-xs" style={{ color: "var(--text-secondary)" }}>
-                  Pick any pre-template below to start your mastery roadmap.
+              <div>
+                <h3 className="font-display text-lg font-bold">
+                  {continueTopic ? continueTopic.title : "Adaptive Learning Roadmaps"}
+                </h3>
+                <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  {continueJourney && continueTopic
+                    ? `${continueJourney.subject} — ${continueTopic.summary}`
+                    : "Launch any pre-template below to open a topologically ordered syllabus roadmap."}
                 </p>
-              )}
+              </div>
             </div>
-            {continueJourney && continueTopic && (
-              <div className="flex flex-wrap gap-2">
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                Continue learning / Step-by-step mastery
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {continueTopic && (
+                  <button
+                    type="button"
+                    onClick={() => onAskTutor(continueTopic)}
+                    className="rounded-sm border border-[var(--border-subtle)] px-2.5 py-1 font-mono text-[10px] hover:border-[#DF3B26] hover:text-[#DF3B26]"
+                  >
+                    Ask Tutor
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => onSelectJourney(continueJourney.id)}
-                  className="master-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+                  onClick={() =>
+                    continueJourney
+                      ? onSelectJourney(continueJourney.id)
+                      : onStartLearning()
+                  }
+                  aria-label="Open mastery roadmap"
+                  className="rounded-sm p-1 transition hover:text-[#DF3B26]"
                 >
-                  Resume <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAskTutor(continueTopic)}
-                  className="master-card-elevated rounded-lg px-3 py-1.5 text-xs font-semibold hover:border-[#56E2C5]/60"
-                >
-                  Ask AI Tutor
+                  <ArrowUpRight className="h-4 w-4" />
                 </button>
               </div>
-            )}
+            </div>
           </div>
 
-          {/* Card 2: Exam Readiness Snapshot */}
-          <section className="master-card rounded-2xl p-5 flex flex-col justify-between space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 text-[#56E2C5]">
-                <GraduationCap className="h-4 w-4" />
-                Exam Readiness ({exams.length})
-              </h2>
+          {/* Pillar / 02: Exam Readiness & Timed Mock Analytics */}
+          <div className="flex flex-col justify-between p-6 space-y-6 bg-[rgba(var(--accent-secondary-rgb),0.03)]">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  / 02
+                </span>
+                <Workflow className="h-4 w-4 text-[#DF3B26]" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold">
+                  Exam Readiness ({exams.length} Tracks)
+                </h3>
+                <div className="mt-3 space-y-1.5">
+                  {exams.slice(0, 2).map((ex) => (
+                    <div
+                      key={ex.id}
+                      className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5 text-xs"
+                    >
+                      <span className="truncate font-medium">{ex.title}</span>
+                      <span className="font-mono text-xs font-bold text-[#15803d]">
+                        {ex.readiness.readinessPercentage}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                Weak: {weakTopics.length} • Attempts: {examAttempts.length + topicAssessmentsCount}
+              </span>
               <button
                 type="button"
                 onClick={onOpenExams}
-                className="text-xs font-semibold text-[#56E2C5] hover:underline"
+                aria-label="Open Exam Prep"
+                className="rounded-sm p-1 transition hover:text-[#DF3B26]"
               >
-                Exam Prep →
+                <ArrowUpRight className="h-4 w-4" />
               </button>
             </div>
-          <div className="space-y-1.5">
-            {exams.slice(0, 2).map((ex) => (
-              <div
-                key={ex.id}
-                className="master-card-elevated rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2"
-              >
-                <span className="font-medium truncate">{ex.title}</span>
-                <span className="text-[#A3E635] font-bold shrink-0">
-                  {ex.readiness.readinessPercentage}%
-                </span>
-              </div>
-            ))}
           </div>
-          <div className="text-[11px] flex items-center justify-between pt-0.5" style={{ color: "var(--text-muted)" }}>
-            <span>Weak topics: {weakTopics.length}</span>
-            <span>Assessments: {examAttempts.length + topicAssessments.length}</span>
-          </div>
-          </section>
 
-          {/* Card 3: Quick Study Tasks & Recommended Lesson */}
-          <section className="master-card rounded-2xl p-5 space-y-2.5">
-            <h2 className="font-mono text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 text-[#A3E635]">
-              <CalendarClock className="h-4 w-4" />
-              Today&apos;s Focus ({pendingTasks.length} pending)
-            </h2>
-            <div className="space-y-1.5">
-              {studyTasks.slice(0, 2).map((task) => (
-                <button
-                  key={task.id}
-                  type="button"
-                  onClick={() => void onToggleTask(task.id)}
-                  className="master-card-elevated flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs hover:border-[#56E2C5]/60"
-                >
-                  {task.completed ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#A3E635]" />
-                  ) : (
-                    <Circle className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-muted)" }} />
-                  )}
-                  <span className={`truncate flex-1 ${task.completed ? "line-through opacity-60" : ""}`}>
-                    {task.title}
-                  </span>
-                </button>
-              ))}
-              {studyTasks.length === 0 && recommendedLessons[0] && (
-                <button
-                  type="button"
-                  onClick={() => onSelectJourney(recommendedLessons[0].journey.id)}
-                  className="master-card-elevated w-full rounded-xl px-3 py-2 text-left text-xs hover:border-[#56E2C5]/60"
-                >
-                  Next: <strong>{recommendedLessons[0].topic.title}</strong>
-                </button>
-              )}
+          {/* Pillar / 03: Study Tasks & 108+ MCQ Banks */}
+          <div className="flex flex-col justify-between p-6 space-y-6 bg-[rgba(var(--accent-secondary-rgb),0.015)]">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  / 03
+                </span>
+                <Sparkles className="h-4 w-4 text-[#DF3B26]" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold">
+                  Today&apos;s Focus ({pendingTasks.length} pending)
+                </h3>
+                <div className="mt-3 space-y-2">
+                  {studyTasks.slice(0, 3).map((task) => (
+                    <button
+                      key={task.id}
+                      type="button"
+                      onClick={() => void onToggleTask(task.id)}
+                      className="flex w-full items-center gap-2 text-left text-xs transition hover:text-[#DF3B26]"
+                    >
+                      {task.completed ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#15803d]" />
+                      ) : (
+                        <Circle className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-muted)" }} />
+                      )}
+                      <span className={`truncate ${task.completed ? "line-through opacity-60" : ""}`}>
+                        {task.title}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </section>
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                12 Pre-Templates / 108+ MCQs per concept
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenLibrary?.()}
+                aria-label="Open Courses & Notes Vault"
+                className="rounded-sm p-1 transition hover:text-[#DF3B26]"
+              >
+                <ArrowUpRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Clean 12 Pre-Set Subject Templates Grid */}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#DF3B26]">
+                PRE-SET SUBJECT TEMPLATES ({templates.length})
+              </div>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                Mathematics, Physics, Chemistry, CS, AI &amp; ML, Professional English, Cybersecurity &amp; Networks, and B.Tech Labs.
+              </p>
+            </div>
+          </div>
+
+          <div data-gsap="stagger-grid" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {templates.map((tpl) => {
+              const existingJourney = journeys.find((j) => j.templateKey === tpl.key);
+              const mastered = existingJourney
+                ? Object.values(existingJourney.mastery).filter((m) => m.status === "mastered").length
+                : 0;
+
+              return (
+                <div
+                  key={tpl.key}
+                  data-gsap="stagger-item"
+                  className="master-card flex flex-col justify-between p-4"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="rounded-sm border border-[var(--border-subtle)] bg-[rgba(var(--accent-rgb),0.08)] p-2 text-[#DF3B26]">
+                        <TemplateIcon name={tpl.iconName} className="h-4 w-4" />
+                      </div>
+                      <span
+                        className="rounded-sm border border-[var(--border-subtle)] px-2 py-0.5 font-mono text-[10px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        {tpl.badge}
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold">{tpl.title}</h3>
+                      <p className="mt-1 line-clamp-2 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                        {tpl.subtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 space-y-2">
+                    {existingJourney && (
+                      <div className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                        {mastered}/{existingJourney.topics.length} mastered
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        existingJourney
+                          ? onSelectJourney(existingJourney.id)
+                          : void onStartTemplate(tpl.key)
+                      }
+                      className="master-btn-primary w-full rounded-sm py-2 text-xs font-semibold"
+                    >
+                      {existingJourney ? "Open Roadmap" : "Start Track"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* 02 // Pre-Set Subject Templates */}
-      <section data-gsap="reveal" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-          <div>
-            <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#56E2C5]">
-              02 // Pre-Set Subject Templates ({templates.length})
+      {/* ===================================================================== */}
+      {/* 02 — HOW WE THINK (Deep Charcoal #1B1B19 Contrast Band + Active Paths)*/}
+      {/* ===================================================================== */}
+      <section
+        data-gsap="reveal"
+        className="mx-auto max-w-[1280px] rounded-xl bg-[#1B1B19] px-6 py-10 text-[#F6F4EF] sm:px-10 sm:py-14 space-y-10"
+      >
+        <div className="grid gap-10 md:grid-cols-[0.9fr_1.1fr] items-start">
+          <div className="space-y-5">
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9A9893]">
+              02 — HOW WE THINK
             </div>
-            <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-              Mathematics, Physics, Chemistry, Computer Science, AI &amp; ML, Cybersecurity, and B.Tech Tracks.
+            <h2 className="font-serif-editorial text-4xl sm:text-5xl leading-[1.02] tracking-tight text-[#F6F4EF]">
+              Technology is the tool.
+              <br />
+              <span className="italic text-[#A8A59E]">People are the point.</span>
+            </h2>
+            <p className="max-w-sm text-xs leading-relaxed text-[#A8A59E]">
+              The best AI doesn&apos;t add complexity. It makes room for the independent
+              problem solving only you can build.
             </p>
+            <div className="pt-4 text-5xl font-bold leading-none text-[#DF3B26]" aria-hidden="true">
+              *
+            </div>
+          </div>
+
+          <div className="divide-y divide-white/12 border-t border-b border-white/12">
+            <div className="flex gap-6 py-5">
+              <span className="font-mono text-[11px] text-[#9A9893]">01</span>
+              <div>
+                <h3 className="text-sm font-semibold text-[#F6F4EF]">Understand first.</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#A8A59E]">
+                  Diagnose prerequisites, uncover hidden misconceptions, and pinpoint where guided AI explanations create real clarity.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-6 py-5">
+              <span className="font-mono text-[11px] text-[#9A9893]">02</span>
+              <div>
+                <h3 className="text-sm font-semibold text-[#F6F4EF]">Build with purpose.</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#A8A59E]">
+                  Start focused. Practise 108+ tiered problems per concept across Foundation, Application, Synthesis &amp; Challenge modes.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-6 py-5">
+              <span className="font-mono text-[11px] text-[#9A9893]">03</span>
+              <div>
+                <h3 className="text-sm font-semibold text-[#F6F4EF]">Make it work for you.</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#A8A59E]">
+                  Carry verified evidence straight into mock exams, Drive lecture notes, and voice-enabled tutoring anytime.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div data-gsap="stagger-grid" className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {templates.map((tpl) => {
-            const existingJourney = journeys.find((j) => j.templateKey === tpl.key);
-            const mastered = existingJourney
-              ? Object.values(existingJourney.mastery).filter(
-                  (m) => m.status === "mastered"
-                ).length
-              : 0;
-
-            return (
-              <div
-                key={tpl.key}
-                data-gsap="stagger-item"
-                className="master-card flex flex-col justify-between rounded-2xl p-4 transition"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="rounded-lg border border-[#56E2C5]/30 bg-[#56E2C5]/10 p-2 text-[#56E2C5]">
-                      <TemplateIcon name={tpl.iconName} className="h-4 w-4" />
-                    </div>
-                    <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-[10px] font-medium">
-                      {tpl.badge}
+        {/* Active Learning Journeys (Clean resume cards — Custom Subject Builder removed as requested) */}
+        <div className="space-y-4 border-t border-white/12 pt-8">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#F6F4EF] flex items-center gap-2">
+              <BookOpen className="h-3.5 w-3.5 text-[#DF3B26]" />
+              Active Learning Journeys ({journeys.length})
+            </h3>
+            <button
+              type="button"
+              onClick={() => onOpenLibrary?.()}
+              className="font-mono text-[10px] uppercase tracking-wider text-[#DF3B26] hover:underline"
+            >
+              Browse All Degrees →
+            </button>
+          </div>
+          <div data-gsap="stagger-grid" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {journeys.map((j) => {
+              const mastered = Object.values(j.mastery).filter(
+                (m) => m.status === "mastered"
+              ).length;
+              return (
+                <button
+                  key={j.id}
+                  type="button"
+                  data-gsap="stagger-item"
+                  onClick={() => onSelectJourney(j.id)}
+                  className="flex flex-col items-start rounded-lg border border-white/14 bg-white/[0.04] p-4 text-left transition hover:border-[#DF3B26] hover:bg-white/[0.07]"
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#F6F4EF]">{j.subject}</span>
+                    <span className="rounded-sm bg-[#DF3B26]/20 px-2 py-0.5 font-mono text-[10px] capitalize text-[#FCA5A5]">
+                      {j.learnerLevel}
                     </span>
                   </div>
-                  <div>
-                    <h3 className="text-sm font-bold">{tpl.title}</h3>
-                    <p className="mt-1 line-clamp-2 text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                      {tpl.subtitle}
-                    </p>
+                  <p className="mt-1 line-clamp-2 text-xs text-[#A8A59E]">{j.goal}</p>
+                  <div className="mt-3 font-mono text-[11px] font-medium text-[#86EFAC]">
+                    {mastered}/{j.topics.length} mastered →
                   </div>
-                </div>
-
-                <div className="mt-4 space-y-2">
-                  {existingJourney && (
-                    <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      {mastered}/{existingJourney.topics.length} mastered
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      existingJourney
-                        ? onSelectJourney(existingJourney.id)
-                        : void onStartTemplate(tpl.key)
-                    }
-                    className="master-btn-primary w-full rounded-lg py-1.5 text-xs font-semibold"
-                  >
-                    {existingJourney ? "Open Roadmap" : "Start Track"}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* 03 // Complete Academic Ladder: Class 6 Standard → B.Tech → M.Tech → Ph.D */}
-      <section data-gsap="reveal" className="master-card rounded-2xl p-5 md:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-          <div>
-            <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#56E2C5]">
-              03 // Complete Curriculum Ladder
+      {/* ===================================================================== */}
+      {/* 03 — THE POSSIBILITIES ("A little intelligence. A lot of possibility.")*/}
+      {/* ===================================================================== */}
+      <section data-gsap="reveal" className="mx-auto max-w-[1280px] space-y-10">
+        <div className="grid gap-4 md:grid-cols-[0.3fr_0.7fr] items-start">
+          <div
+            className="font-mono text-[10px] uppercase tracking-[0.18em]"
+            style={{ color: "var(--text-muted)" }}
+          >
+            03 — THE POSSIBILITIES
+          </div>
+          <h2 className="editorial-section-title">
+            A little intelligence.
+            <br />
+            <span className="editorial-section-title__italic">A lot of possibility.</span>
+          </h2>
+        </div>
+
+        <div className="grid gap-8 md:grid-cols-[0.85fr_1.15fr] items-center">
+          <div className="space-y-8">
+            <div className="divide-y divide-[var(--border-subtle)] border-t border-b border-[var(--border-subtle)]">
+              {POSSIBILITY_TABS.map((item, idx) => {
+                const selected = idx === possibilityIndex;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setPossibilityIndex(idx)}
+                    className={`flex w-full items-center justify-between py-3.5 text-left text-xs font-medium transition ${
+                      selected
+                        ? "border-b-2 border-b-[#DF3B26] text-[#DF3B26]"
+                        : "hover:text-[#DF3B26]"
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                );
+              })}
             </div>
-            <h2 className="mt-1 text-base font-bold flex items-center gap-2">
-              <GraduationCap className="h-5 w-5 text-[#56E2C5]" />
+
+            <div className="space-y-3">
+              <h3 className="font-display text-2xl font-semibold tracking-tight leading-snug">
+                {activePossibility.headline}
+              </h3>
+              <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                {activePossibility.description}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activePossibility.id === "drills") {
+                    onOpenExams();
+                  } else if (activePossibility.id === "ladder") {
+                    onOpenLibrary?.();
+                  } else {
+                    onOpenTutor?.();
+                  }
+                }}
+                className="inline-flex items-center gap-2 text-xs font-semibold transition hover:text-[#DF3B26]"
+              >
+                <span>{activePossibility.cta}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Right: Live Layered MASTER AI Knowledge Assistant Widget matching Image 1 */}
+          <div className="space-y-2">
+            <div className="master-card p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.16em]" style={{ color: "var(--text-muted)" }}>
+                <span className="inline-flex items-center gap-2 font-semibold" style={{ color: "var(--text-primary)" }}>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#DF3B26]" />
+                  MASTER AI
+                </span>
+                <span>LIVE WORKSPACE ASSISTANT</span>
+              </div>
+
+              <div className="master-card-elevated flex items-center gap-2.5 rounded-sm border border-[var(--border-subtle)] px-3.5 py-2.5 text-xs">
+                <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[#DF3B26]" />
+                <span>{activePossibility.query}</span>
+              </div>
+
+              <div className="master-card-elevated space-y-3 rounded-sm border border-[var(--border-subtle)] p-4">
+                <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#DF3B26]">
+                  {activePossibility.cardKicker}
+                </div>
+                <div className="text-sm font-semibold">{activePossibility.cardTitle}</div>
+                <ul className="space-y-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  {activePossibility.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-2">
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DF3B26]" />
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div
+                  className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 font-mono text-[10px]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  <span>{activePossibility.sourceLabel}</span>
+                  <span>Grounded KB</span>
+                </div>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onSolveProblem(
+                    "btech",
+                    "Mathematics & AI",
+                    assistantPrompt.trim() || activePossibility.query
+                  );
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={assistantPrompt}
+                  onChange={(e) => setAssistantPrompt(e.target.value)}
+                  placeholder="Good questions. Useful answers..."
+                  aria-label="Ask Knowledge Assistant"
+                  className="master-input flex-1 rounded-sm px-3.5 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  aria-label="Search or solve question"
+                  className="master-card-elevated rounded-sm border border-[var(--border-subtle)] p-2 hover:border-[#DF3B26] hover:text-[#DF3B26]"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            </div>
+            <div className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+              Grounded directly across Google Drive &amp; Gemini Free-Tier lecture notes.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* COMPLETE ACADEMIC LADDER: Class 6 → B.Tech → M.Tech → Ph.D            */}
+      {/* ===================================================================== */}
+      <section data-gsap="reveal" className="master-card mx-auto max-w-[1280px] p-5 md:p-7 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+          <div>
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#DF3B26]">
+              ACADEMIC CURRICULUM LADDER
+            </div>
+            <h2 className="mt-1 text-lg font-bold flex items-center gap-2">
+              <GraduationCap className="h-5 w-5 text-[#DF3B26]" />
               Class 6 Standard → B.Tech → M.Tech → Ph.D
             </h2>
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              Explore school foundations through doctoral research and launch roadmaps or step-by-step problem solving.
+              Every degree card opens a full 108+ MCQ roadmap or step-by-step problem solver.
             </p>
           </div>
           <button
@@ -619,7 +935,7 @@ export function DashboardView({
                 getAcademicBand(selectedBandId).subjects[0]?.sampleProblem || ""
               )
             }
-            className="master-card-elevated rounded-lg border border-[#56E2C5]/40 px-3.5 py-2 text-xs font-semibold text-[#56E2C5] hover:border-[#56E2C5]"
+            className="master-card-elevated rounded-sm border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-semibold hover:border-[#DF3B26] hover:text-[#DF3B26]"
           >
             Open Problem Solver →
           </button>
@@ -633,12 +949,10 @@ export function DashboardView({
                 key={band.id}
                 type="button"
                 onClick={() => setSelectedBandId(band.id)}
-                className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                className={`rounded-sm border px-3 py-1.5 font-mono text-xs font-semibold transition ${
                   active
-                    ? "border-[#56E2C5] bg-[#56E2C5] text-[#07100F]"
-                    : dark
-                    ? "border-white/15 bg-white/[0.04] text-slate-300 hover:border-[#56E2C5]/60"
-                    : "border-slate-300 bg-white/70 text-slate-800 hover:border-[#0f766e]"
+                    ? "border-[#DF3B26] bg-[#DF3B26] text-white"
+                    : "border-[var(--border-subtle)] hover:border-[#DF3B26]"
                 }`}
               >
                 {band.shortLabel}
@@ -654,12 +968,12 @@ export function DashboardView({
               {activeBand.subjects.map((sub) => (
                 <div
                   key={sub.id}
-                  className="master-card-elevated flex flex-col justify-between rounded-xl p-4"
+                  className="master-card-elevated flex flex-col justify-between rounded-md border border-[var(--border-subtle)] p-4"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="text-sm font-bold">{sub.name}</h3>
-                      <span className="rounded bg-[#2563EB]/15 px-2 py-0.5 text-[10px] font-semibold text-[#38BDF8]">
+                      <span className="rounded-sm bg-[#DF3B26]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#DF3B26]">
                         {sub.domain}
                       </span>
                     </div>
@@ -670,7 +984,7 @@ export function DashboardView({
                       {sub.concepts.map((concept) => (
                         <span
                           key={concept}
-                          className="rounded-md border border-white/10 px-2 py-0.5 text-[10px]"
+                          className="rounded-sm border border-[var(--border-subtle)] px-2 py-0.5 text-[10px]"
                         >
                           {concept}
                         </span>
@@ -697,7 +1011,7 @@ export function DashboardView({
                           setLaunchingLadderId(null);
                         }
                       }}
-                      className="master-btn-primary rounded-lg px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                      className="master-btn-primary rounded-sm px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
                     >
                       {launchingLadderId === sub.id ? "Building..." : "Start Mastery Roadmap"}
                     </button>
@@ -706,7 +1020,7 @@ export function DashboardView({
                       onClick={() =>
                         onSolveProblem(activeBand.id, sub.domain, sub.sampleProblem)
                       }
-                      className="rounded-lg border border-white/15 px-3 py-1.5 text-[11px] font-semibold hover:border-[#2563EB]"
+                      className="rounded-sm border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-semibold hover:border-[#DF3B26] hover:text-[#DF3B26]"
                     >
                       Solve Problem
                     </button>
@@ -718,92 +1032,139 @@ export function DashboardView({
         })()}
       </section>
 
-      {/* 04 // Active Learning Journeys + Custom Creator */}
-      <section data-gsap="reveal" className="master-card rounded-2xl p-5 md:p-6 space-y-5">
-        <div className="border-b border-white/10 pb-2.5">
-          <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#56E2C5]">
-            04 // Active Roadmaps &amp; Custom Builder
+      {/* ===================================================================== */}
+      {/* 04 — QUESTIONS (Clean Minimalist Editorial Accordion)                  */}
+      {/* ===================================================================== */}
+      <section data-gsap="reveal" className="mx-auto max-w-[1280px] grid gap-8 md:grid-cols-[0.8fr_1.2fr] items-start">
+        <div className="space-y-3">
+          <div className="font-mono text-[10px] uppercase tracking-[0.18em]" style={{ color: "var(--text-muted)" }}>
+            04 — QUESTIONS
           </div>
-          <h2 className="mt-1 text-base font-bold flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-[#56E2C5]" />
-            Active Learning Journeys ({journeys.length})
+          <h2 className="editorial-section-title">
+            Worth asking.
+            <br />
+            <span className="editorial-section-title__italic">Good.</span>
           </h2>
         </div>
 
-        <div data-gsap="stagger-grid" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {journeys.map((j) => {
-            const mastered = Object.values(j.mastery).filter(
-              (m) => m.status === "mastered"
-            ).length;
+        <div className="divide-y divide-[var(--border-subtle)] border-t border-b border-[var(--border-subtle)]">
+          {FAQ_ITEMS.map((item, idx) => {
+            const open = openFaqIndex === idx;
             return (
-              <button
-                key={j.id}
-                type="button"
-                data-gsap="stagger-item"
-                onClick={() => onSelectJourney(j.id)}
-                className="master-card-elevated flex flex-col items-start rounded-xl p-4 text-left transition hover:border-[#56E2C5]/60"
-              >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className="text-sm font-bold">{j.subject}</span>
-                  <span className="rounded border border-[#56E2C5]/30 bg-[#56E2C5]/10 px-2 py-0.5 font-mono text-[10px] font-semibold capitalize text-[#56E2C5]">
-                    {j.learnerLevel}
-                  </span>
-                </div>
-                <p className="mt-1 line-clamp-2 text-xs" style={{ color: "var(--text-secondary)" }}>
-                  {j.goal}
-                </p>
-                <div className="mt-3 text-xs font-medium text-[#A3E635]">
-                  {mastered}/{j.topics.length} mastered
-                </div>
-              </button>
+              <div key={item.q} className="py-4">
+                <button
+                  type="button"
+                  onClick={() => setOpenFaqIndex(open ? null : idx)}
+                  className="flex w-full items-center justify-between gap-4 text-left text-xs sm:text-sm font-semibold transition hover:text-[#DF3B26]"
+                >
+                  <span>{item.q}</span>
+                  {open ? (
+                    <Minus className="h-4 w-4 shrink-0 text-[#DF3B26]" />
+                  ) : (
+                    <Plus className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+                {open && (
+                  <p className="mt-2.5 pr-6 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                    {item.a}
+                  </p>
+                )}
+              </div>
             );
           })}
         </div>
+      </section>
 
-        <form onSubmit={handleCustomSubmit} className="master-card-elevated rounded-xl p-4 space-y-3">
-          <h3 className="font-mono text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 text-[#56E2C5]">
-            <Plus className="h-3.5 w-3.5" />
-            Create Custom Subject Journey
-          </h3>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <input
-              type="text"
-              placeholder="Subject (e.g. Quantum Mechanics)"
-              value={customSubject}
-              onChange={(e) => setCustomSubject(e.target.value)}
-              className="master-input rounded-lg px-3 py-2 text-xs"
-              required
-            />
-            <select
-              value={customLevel}
-              onChange={(e) =>
-                setCustomLevel(
-                  e.target.value as "beginner" | "intermediate" | "advanced"
-                )
-              }
-              aria-label="Learner level"
-              className="master-input rounded-lg px-3 py-2 text-xs"
-            >
-              <option value="beginner">Beginner</option>
-              <option value="intermediate">Intermediate</option>
-              <option value="advanced">Advanced</option>
-            </select>
+      {/* ===================================================================== */}
+      {/* 05 — YOUR NEXT CHAPTER (Signature Vermilion #DF3B26 Action Band)      */}
+      {/* ===================================================================== */}
+      <section
+        data-gsap="reveal"
+        className="mx-auto max-w-[1280px] rounded-xl bg-[#DF3B26] px-6 py-10 text-white sm:px-10 sm:py-14"
+      >
+        <div className="grid gap-8 md:grid-cols-[0.9fr_1.1fr] items-center">
+          <div className="space-y-5">
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/80">
+              05 — YOUR NEXT CHAPTER
+            </div>
+            <h2 className="font-serif-editorial text-4xl sm:text-5xl md:text-6xl leading-[0.98] tracking-tight text-white">
+              What could
+              <br />
+              <span className="italic">you do next?</span>
+            </h2>
+            <p className="max-w-sm text-xs leading-relaxed text-white/90">
+              Bring your question. Your exam syllabus. Your curiosity. Let&apos;s turn it into clear mastery together.
+            </p>
             <button
-              type="submit"
-              disabled={creating}
-              className="master-btn-primary rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-50"
+              type="button"
+              onClick={() => onOpenTutor?.()}
+              className="inline-flex items-center gap-3 border-b border-white/40 pb-1 text-xs font-medium text-white hover:border-white"
             >
-              {creating ? "Building Roadmap..." : "Generate Roadmap"}
+              <span>A question is a good place to start.</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           </div>
-          <input
-            type="text"
-            placeholder="Optional learning goal..."
-            value={customGoal}
-            onChange={(e) => setCustomGoal(e.target.value)}
-            className="master-input w-full rounded-lg px-3 py-2 text-xs"
-          />
-        </form>
+
+          <form onSubmit={handleNextChapterSubmit} className="space-y-3.5">
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label className="block font-mono text-[10px] text-white/85">
+                  Subject or Topic
+                </label>
+                <input
+                  type="text"
+                  value={nextChapterTopic}
+                  onChange={(e) => setNextChapterTopic(e.target.value)}
+                  placeholder="e.g. Calculus / AI & ML / Networks"
+                  className="w-full rounded-sm border border-white/30 bg-white/10 px-3 py-2.5 text-xs text-white placeholder:text-white/60 focus:border-white focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block font-mono text-[10px] text-white/85">
+                  Academic Level
+                </label>
+                <select
+                  value={nextChapterLevel}
+                  onChange={(e) => setNextChapterLevel(e.target.value as AcademicLevelId)}
+                  aria-label="Academic Level"
+                  className="w-full rounded-sm border border-white/30 bg-[#C7321F] px-3 py-2.5 text-xs text-white focus:border-white focus:outline-none"
+                >
+                  {ACADEMIC_BANDS.map((band) => (
+                    <option key={band.id} value={band.id}>
+                      {band.title} ({band.shortLabel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] text-white/85">
+                A little about your problem or goal
+              </label>
+              <textarea
+                rows={3}
+                value={nextChapterGoal}
+                onChange={(e) => setNextChapterGoal(e.target.value)}
+                placeholder="Ask a numerical problem, derivation, coding bug, or exam topic..."
+                className="w-full rounded-sm border border-white/30 bg-white/10 px-3 py-2.5 text-xs text-white placeholder:text-white/60 focus:border-white focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <span className="font-mono text-[10px] text-white/80">
+                Verified step-by-step solving powered by Groq, Gemini &amp; ChatGPT.
+              </span>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-3 rounded-sm bg-[#1B1B19] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-black"
+              >
+                <span>Start a conversation</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </form>
+        </div>
       </section>
     </div>
   );

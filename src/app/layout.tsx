@@ -1,13 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Mono, Manrope, Space_Grotesk } from "next/font/google";
+import { DM_Mono, Instrument_Serif, Manrope, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#06090d",
+  themeColor: "#F6F4EF",
 };
+
+const serifFont = Instrument_Serif({
+  subsets: ["latin"],
+  weight: ["400"],
+  style: ["normal", "italic"],
+  variable: "--font-serif",
+});
 
 const displayFont = Space_Grotesk({
   subsets: ["latin"],
@@ -33,7 +40,7 @@ export const metadata: Metadata = {
     "Universal AI-powered learning, skill-mastery, friendly mature male voice tutoring, and examination-preparation platform spanning School, UG, PG, and Ph.D programs.",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "MASTER AI",
   },
   icons: {
@@ -50,8 +57,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      data-theme="dark"
-      className={`${displayFont.variable} ${sansFont.variable} ${monoFont.variable}`}
+      data-theme="light"
+      data-palette="editorial-studio"
+      className={`${serifFont.variable} ${displayFont.variable} ${sansFont.variable} ${monoFont.variable}`}
     >
       <body className="antialiased">{children}</body>
     </html>

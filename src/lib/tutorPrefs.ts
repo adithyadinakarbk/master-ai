@@ -21,6 +21,7 @@ export const SPEECH_LANGUAGES: Array<{ code: SpeechLanguage; label: string }> = 
 ];
 
 export type UiPaletteId =
+  | "editorial-studio"
   | "quantum-cyan"
   | "aether-sapphire"
   | "nebula-violet"
@@ -33,6 +34,12 @@ export const UI_PALETTES: Array<{
   tagline: string;
   swatches: [string, string, string];
 }> = [
+  {
+    id: "editorial-studio",
+    name: "Editorial Studio (*)",
+    tagline: "Warm Paper #F6F4EF, Editorial Charcoal #1B1B19 & Vermilion #DF3B26",
+    swatches: ["#F6F4EF", "#1B1B19", "#DF3B26"],
+  },
   {
     id: "aether-sapphire",
     name: "Aether Teal & Sapphire",
@@ -81,7 +88,7 @@ export interface UserApiKeyState {
 }
 
 export const STORAGE_KEYS_ID = "master_ai_user_keys_v1";
-export const STORAGE_PREFS_ID = "master_ai_tutor_prefs_v4";
+export const STORAGE_PREFS_ID = "master_ai_tutor_prefs_v5";
 export const TUTOR_PREFS_EVENT = "master_ai_prefs_updated";
 
 export const DEFAULT_TUTOR_PREFS: TutorPrefsState = {
@@ -91,7 +98,7 @@ export const DEFAULT_TUTOR_PREFS: TutorPrefsState = {
   speechRate: 0.97,
   masterVoiceId: "Charon",
   preferredProvider: "auto",
-  uiPalette: "nebula-violet",
+  uiPalette: "editorial-studio",
 };
 
 export function readTutorPrefs(): TutorPrefsState {
