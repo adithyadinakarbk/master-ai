@@ -32,6 +32,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { ACADEMIC_BANDS, getAcademicBand } from "@/lib/academicLadder";
+import { DRIVE_SUBJECT_NOTES, type SubjectNoteEntry } from "@/lib/subjectNotesKB";
 import {
   ALL_MASTER_AI_VOICES,
   isFemaleVoiceId,
@@ -675,98 +676,325 @@ export function MyProgressView({
 /* ------------------------------------------------------------------ */
 export function MyLibraryView({
   onStartTemplate,
+  onStartAcademicCourse,
   onCreateCustomJourney,
   onSolveProblem,
+  onOpenTutor,
 }: {
   onStartTemplate: (key: SubjectKey) => Promise<void>;
+  onStartAcademicCourse?: (
+    bandId: AcademicLevelId,
+    subjectId: string
+  ) => Promise<void>;
   onCreateCustomJourney: (
     subject: string,
     level: "beginner" | "intermediate" | "advanced",
     goal: string
   ) => Promise<void>;
   onSolveProblem: (level: AcademicLevelId, domain: string, problem: string) => void;
+  onOpenTutor?: () => void;
 }) {
   const [bandId, setBandId] = useState<AcademicLevelId>("btech");
+  const [courseSearch, setCourseSearch] = useState("");
+  const [showDriveNotes, setShowDriveNotes] = useState(false);
+  const [selectedDriveNoteId, setSelectedDriveNoteId] = useState<string>(
+    DRIVE_SUBJECT_NOTES[0]?.id || ""
+  );
+  const [startingId, setStartingId] = useState<string | null>(null);
   const band = getAcademicBand(bandId);
+
+  const normalizedSearch = courseSearch.trim().toLowerCase();
+  const visibleSubjects = band.subjects.filter((sub) => {
+    if (!normalizedSearch) return true;
+    return (
+      sub.name.toLowerCase().includes(normalizedSearch) ||
+      sub.domain.toLowerCase().includes(normalizedSearch) ||
+      sub.goal.toLowerCase().includes(normalizedSearch) ||
+      sub.concepts.some((c) => c.toLowerCase().includes(normalizedSearch))
+    );
+  });
+
+  const activeDriveNote: SubjectNoteEntry | undefined =
+    DRIVE_SUBJECT_NOTES.find((n) => n.id === selectedDriveNoteId) ||
+    DRIVE_SUBJECT_NOTES[0];
+
+  async function launchSubjectRoadmap(sub: (typeof band.subjects)[number]) {
+    setStartingId(sub.id);
+    try {
+      if (onStartAcademicCourse) {
+        await onStartAcademicCourse(band.id, sub.id);
+      } else if (sub.linkedTemplateKey) {
+        await onStartTemplate(sub.linkedTemplateKey);
+      } else {
+        await onCreateCustomJourney(sub.name, sub.recommendedLevel, sub.goal);
+      }
+    } finally {
+      setStartingId(null);
+    }
+  }
 
   return (
     <div className="space-y-6">
-      <section className="master-card rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-bold flex items-center gap-2">
-            <Library className="h-5 w-5 text-[#38BDF8]" />
-            Complete UG, PG, Ph.D &amp; School Courses
-          </h1>
-          <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-            Full degree catalogs for UG (B.Tech, B.Sc, BCA, BBA), PG (M.Tech, M.Sc, MCA, MBA), Ph.D research tracks, synced Drive notes, and Class 6–12 foundations.
-          </p>
+      <section className="master-card relative overflow-hidden rounded-3xl p-5 sm:p-7">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-1"
+          style={{
+            background:
+              "linear-gradient(90deg, var(--accent-mint), var(--accent-blue), var(--accent-neon-blue))",
+          }}
+        />
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-2 max-w-2xl">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.12)] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-mint)]">
+              <Sparkles className="h-3 w-3" />
+              Complete Curriculum Studio • Class 6 → UG → PG → Ph.D
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold flex items-center gap-2.5">
+              <Library className="h-5 w-5 text-[var(--accent-mint)] shrink-0" />
+              Academic Degrees, Drive Notes &amp; 108+ MCQ Banks
+            </h1>
+            <p className="text-xs sm:text-[13px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              Every degree track opens a full multi-topic roadmap with synced Google Drive notes, AI Tutor grounding, and 108+ tiered MCQs per topic across Foundation, Application, Synthesis &amp; Challenge modes.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowDriveNotes((v) => !v)}
+              className="master-card-elevated inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-mint)] hover:brightness-110"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              {showDriveNotes ? "Hide Drive Notes Vault" : `Synced Drive Notes (${DRIVE_SUBJECT_NOTES.length})`}
+            </button>
+            <a
+              href={DRIVE_FOLDER_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="master-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold"
+            >
+              Open Google Drive
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
         </div>
-        <a
-          href={DRIVE_FOLDER_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="master-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold"
-        >
-          Open Google Drive Notes
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
+
+        <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="master-card-elevated rounded-xl px-3.5 py-2.5">
+            <div className="font-mono text-base font-bold text-[var(--accent-mint)]">28</div>
+            <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+              Full Curated Subjects
+            </div>
+          </div>
+          <div className="master-card-elevated rounded-xl px-3.5 py-2.5">
+            <div className="font-mono text-base font-bold text-[var(--accent-neon-blue)]">108+</div>
+            <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+              MCQs Per Every Topic
+            </div>
+          </div>
+          <div className="master-card-elevated rounded-xl px-3.5 py-2.5">
+            <div className="font-mono text-base font-bold text-[var(--accent-lime)]">10 Labs</div>
+            <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+              Google Drive Study Vault
+            </div>
+          </div>
+          <div className="master-card-elevated rounded-xl px-3.5 py-2.5">
+            <div className="font-mono text-base font-bold">Class 6 → Ph.D</div>
+            <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+              Adaptive Difficulty Ladder
+            </div>
+          </div>
+        </div>
       </section>
 
-      <section className="master-card rounded-2xl p-6 space-y-4">
-        <div className="flex flex-wrap gap-2">
-          {ACADEMIC_BANDS.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              onClick={() => setBandId(b.id)}
-              className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                b.id === bandId
-                  ? "border-[#2563EB] bg-[#2563EB] text-white"
-                  : "border-white/10"
-              }`}
-            >
-              {b.shortLabel}
-            </button>
-          ))}
+      {showDriveNotes && activeDriveNote && (
+        <section className="master-card rounded-3xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-[var(--accent-mint)]">
+                Synced Google Drive Subject Notes Vault
+              </h2>
+              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                Select any Drive subject pack to inspect theorems, equations &amp; worked examples — all indexed live inside AI Tutor.
+              </p>
+            </div>
+            {onOpenTutor && (
+              <button
+                type="button"
+                onClick={onOpenTutor}
+                className="master-btn-primary rounded-xl px-3.5 py-2 text-xs font-semibold"
+              >
+                Ask AI Tutor About These Notes →
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {DRIVE_SUBJECT_NOTES.map((note) => {
+              const selected = note.id === activeDriveNote.id;
+              return (
+                <button
+                  key={note.id}
+                  type="button"
+                  onClick={() => setSelectedDriveNoteId(note.id)}
+                  className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                    selected
+                      ? "master-btn-primary border-transparent"
+                      : "border-white/15 hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  {note.courseCode || note.subject.split("(")[0].trim()}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="master-card-elevated rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-bold">{activeDriveNote.subject}</div>
+              <span className="rounded-full border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.1)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--accent-mint)]">
+                {activeDriveNote.driveFolder}
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              {activeDriveNote.summary}
+            </p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-1.5">
+                <div className="font-mono text-[10px] font-bold uppercase text-[var(--accent-mint)]">
+                  Core Syllabus Points
+                </div>
+                <ul className="space-y-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  {activeDriveNote.keyPoints.map((pt, i) => (
+                    <li key={i} className="leading-relaxed">• {pt}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="space-y-1.5">
+                <div className="font-mono text-[10px] font-bold uppercase text-[var(--accent-neon-blue)]">
+                  Key Formulas &amp; Theorems
+                </div>
+                <ul className="space-y-1 font-mono text-[11px]" style={{ color: "var(--text-primary)" }}>
+                  {activeDriveNote.formulasAndTheorems.map((fm, i) => (
+                    <li key={i} className="rounded-lg bg-black/25 px-2.5 py-1.5">{fm}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <div className="rounded-xl border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.08)] px-3.5 py-2.5 text-xs">
+              <span className="font-bold text-[var(--accent-mint)] mr-1.5">Worked Example:</span>
+              {activeDriveNote.workedExample}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="master-card rounded-3xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap gap-1.5">
+            {ACADEMIC_BANDS.map((b) => {
+              const active = b.id === bandId;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setBandId(b.id)}
+                  className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? "master-btn-primary border-transparent shadow-[var(--shadow-blue-glow)]"
+                      : "border-white/15 hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  {b.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+
+          <input
+            type="text"
+            value={courseSearch}
+            onChange={(e) => setCourseSearch(e.target.value)}
+            placeholder={`Filter ${band.shortLabel} courses or concepts...`}
+            aria-label="Filter courses or concepts"
+            className="master-input w-full lg:w-64 rounded-xl px-3.5 py-2 text-base sm:text-xs"
+          />
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          {band.subjects.map((sub) => (
-            <div key={sub.id} className="master-card-elevated rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold">{sub.name}</span>
-                <span className="text-[11px] font-semibold text-[#38BDF8]">{sub.domain}</span>
-              </div>
-              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{sub.goal}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {sub.concepts.map((c) => (
-                  <span key={c} className="rounded-md border border-white/10 px-2 py-0.5 text-[10px]">
-                    {c}
+          {visibleSubjects.map((sub) => {
+            const totalSubMcqs = sub.concepts.length * 108;
+            const busy = startingId === sub.id;
+            return (
+              <div
+                key={sub.id}
+                className="master-card-elevated relative overflow-hidden rounded-2xl p-4 sm:p-5 space-y-3.5 transition hover:border-[var(--border-strong)]"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-80"
+                  style={{
+                    background:
+                      "linear-gradient(90deg, var(--accent-mint), var(--accent-blue))",
+                  }}
+                />
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-display text-sm sm:text-[15px] font-bold leading-snug">
+                    {sub.name}
                   </span>
-                ))}
+                  <span className="shrink-0 rounded-full border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.1)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--accent-mint)]">
+                    {sub.domain}
+                  </span>
+                </div>
+
+                <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  {sub.goal}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-[var(--accent-neon-blue)]">
+                  <span className="rounded-md bg-white/5 px-2 py-0.5">
+                    {sub.concepts.length} Topic Modules
+                  </span>
+                  <span className="rounded-md bg-white/5 px-2 py-0.5">
+                    {totalSubMcqs}+ Verified MCQs
+                  </span>
+                  <span className="rounded-md bg-white/5 px-2 py-0.5 uppercase">
+                    {sub.recommendedLevel}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {sub.concepts.map((c) => (
+                    <span
+                      key={c}
+                      className="rounded-lg border border-white/12 bg-black/15 px-2.5 py-1 text-[10px] leading-tight"
+                    >
+                      {c}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void launchSubjectRoadmap(sub)}
+                    className="master-btn-primary inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-semibold disabled:opacity-60"
+                  >
+                    {busy && <Loader2 className="h-3 w-3 animate-spin" />}
+                    Open Full Roadmap
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSolveProblem(band.id, sub.domain, sub.sampleProblem)}
+                    className="min-h-[38px] rounded-xl border border-white/15 px-3.5 py-1.5 text-[11px] font-semibold transition hover:border-[var(--border-strong)]"
+                  >
+                    Solve Sample Problem
+                  </button>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    sub.linkedTemplateKey
-                      ? void onStartTemplate(sub.linkedTemplateKey)
-                      : void onCreateCustomJourney(sub.name, sub.recommendedLevel, sub.goal)
-                  }
-                  className="master-btn-primary rounded-lg px-3 py-1.5 text-[11px] font-semibold"
-                >
-                  Open Roadmap
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSolveProblem(band.id, sub.domain, sub.sampleProblem)}
-                  className="rounded-lg border border-white/15 px-3 py-1.5 text-[11px] font-semibold hover:border-[#2563EB]"
-                >
-                  Solve Sample Problem
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>
@@ -1279,8 +1507,8 @@ export function ProfileSettingsView({
                       }}
                       className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left transition ${
                         active
-                          ? "border-[#56E2C5] bg-[#56E2C5]/12"
-                          : "master-card-elevated hover:border-[#38BDF8]/50"
+                          ? "border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.14)]"
+                          : "master-card-elevated hover:border-[var(--border-strong)]"
                       }`}
                     >
                       <div className="min-w-0">

@@ -81,7 +81,7 @@ export interface UserApiKeyState {
 }
 
 export const STORAGE_KEYS_ID = "master_ai_user_keys_v1";
-export const STORAGE_PREFS_ID = "master_ai_tutor_prefs_v3";
+export const STORAGE_PREFS_ID = "master_ai_tutor_prefs_v4";
 export const TUTOR_PREFS_EVENT = "master_ai_prefs_updated";
 
 export const DEFAULT_TUTOR_PREFS: TutorPrefsState = {
@@ -91,7 +91,7 @@ export const DEFAULT_TUTOR_PREFS: TutorPrefsState = {
   speechRate: 0.97,
   masterVoiceId: "Charon",
   preferredProvider: "auto",
-  uiPalette: "aether-sapphire",
+  uiPalette: "nebula-violet",
 };
 
 export function readTutorPrefs(): TutorPrefsState {

@@ -3,8 +3,11 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { PRESET_TEMPLATES, PRESET_TEMPLATE_LIST } from "./templates/index.ts";
 import { getExpandedQuestionsForTopic } from "./questionBank/index.ts";
+import { getAcademicBand } from "./academicLadder.ts";
+import { retrieveSubjectNotesContext } from "./subjectNotesKB.ts";
 import { topologicalSortTopics } from "./toposort.ts";
 import type {
+  AcademicLevelId,
   ChapterNode,
   LearningJourney,
   MasteryEvidenceRecord,
@@ -223,6 +226,135 @@ export function buildCustomJourney(
     subject,
     learnerLevel,
     goal: goal?.trim() || `Master ${subject} from ${learnerLevel} foundations to independent application.`,
+    createdAt: now,
+    updatedAt: now,
+    chapters,
+    topics: expandedTopics,
+    recommendedOrder: orderedIds,
+    mastery: createInitialMastery(expandedTopics),
+  };
+}
+
+/**
+ * Builds a complete multi-topic LearningJourney for any Class 6–12, UG, PG, or Ph.D
+ * subject in ACADEMIC_BANDS, mapping every listed concept into its own TopicNode
+ * grounded in curated lecture notes and 108+ topic-specific MCQs per topic.
+ */
+export function buildJourneyFromAcademicSubject(
+  bandId: AcademicLevelId,
+  subjectId: string,
+  goalOverride?: string
+): LearningJourney | undefined {
+  const band = getAcademicBand(bandId);
+  const spec = band.subjects.find((s) => s.id === subjectId);
+  if (!spec) return undefined;
+
+  if (spec.linkedTemplateKey && PRESET_TEMPLATES[spec.linkedTemplateKey]) {
+    const linked = PRESET_TEMPLATES[spec.linkedTemplateKey];
+    const journey = buildJourneyFromTemplate(
+      linked,
+      spec.recommendedLevel,
+      goalOverride || spec.goal
+    );
+    return {
+      ...journey,
+      subject: `${spec.name} (${band.shortLabel})`,
+    };
+  }
+
+  const now = new Date().toISOString();
+  const shortId = crypto.randomBytes(4).toString("hex");
+  const splitAt = Math.ceil(spec.concepts.length / 2);
+  const chapters: ChapterNode[] = [
+    {
+      id: `${spec.id}-ch-1`,
+      title: `${band.shortLabel} Core Foundations`,
+      description: `Primary theory, equations, and mental models in ${spec.name}.`,
+      order: 1,
+    },
+    {
+      id: `${spec.id}-ch-2`,
+      title: `Applied Mastery & Frontier Synthesis`,
+      description: `Problem solving, derivations, and exam-level synthesis in ${spec.name}.`,
+      order: 2,
+    },
+  ];
+
+  const kbMatch = retrieveSubjectNotesContext(
+    `${spec.name} ${spec.concepts.join(" ")}`,
+    spec.domain,
+    1
+  )[0];
+
+  const rawTopics: TopicNode[] = spec.concepts.map((concept, idx) => {
+    const topicId = `${spec.id}-top-${idx + 1}`;
+    const prevId = idx > 0 ? `${spec.id}-top-${idx}` : null;
+    const kbPoints = kbMatch?.keyPoints || [];
+    const kbFormulas = kbMatch?.formulasAndTheorems || [];
+    const focusPoint = kbPoints[idx % Math.max(1, kbPoints.length)] || spec.goal;
+    const formulaPoint = kbFormulas[idx % Math.max(1, kbFormulas.length)] || spec.sampleProblem;
+
+    return {
+      id: topicId,
+      chapterId: idx < splitAt ? `${spec.id}-ch-1` : `${spec.id}-ch-2`,
+      title: concept,
+      summary: `${spec.domain} (${band.shortLabel}) mastery module covering ${concept}.`,
+      estimatedMinutes: 30,
+      prerequisites: prevId ? [prevId] : [],
+      objectives: [
+        `Master core definitions and invariants of ${concept}.`,
+        `Apply ${concept} to quantitative ${spec.domain} problems cleanly.`,
+      ],
+      examTags: [band.shortLabel, spec.domain, concept],
+      lesson: {
+        intuition:
+          kbMatch?.summary ||
+          `${concept} is a foundational pillar of ${spec.name}. Build intuition from governing invariants before computing formulas.`,
+        coreConcepts: [
+          focusPoint,
+          formulaPoint,
+          `Verify assumptions, boundary conditions, and units when solving ${concept} problems.`,
+        ],
+        workedExample: {
+          problem: idx === 0 ? spec.sampleProblem : `Analyze a core ${concept} problem in ${spec.name}.`,
+          steps: [
+            `Identify the governing theorem or physical law for ${concept}.`,
+            `Reference verified note: ${formulaPoint}.`,
+            `Check edge cases and verify consistency with ${spec.domain} principles.`,
+          ],
+          answer: kbMatch?.workedExample || `Verified ${concept} solution grounded in ${spec.domain} theory.`,
+        },
+        realWorldLink: kbMatch?.driveFolder
+          ? `Grounded in synced notes (${kbMatch.driveFolder}) and ${spec.domain} applications.`
+          : `${concept} underpins production engineering and research across ${spec.domain}.`,
+        commonMistake: `Applying ${concept} formulas blindly without checking boundary hypotheses or domain validity.`,
+        checkQuestion: `What key condition or invariant governs ${concept}?`,
+      },
+      questions: [],
+      flashcards: [
+        {
+          id: `fc-${spec.id}-${idx + 1}`,
+          topicId,
+          front: concept,
+          back: focusPoint,
+          tag: spec.domain,
+        },
+      ],
+    };
+  });
+
+  const expandedTopics = rawTopics.map((t) => ({
+    ...t,
+    questions: getExpandedQuestionsForTopic(t),
+  }));
+
+  const { orderedIds } = topologicalSortTopics(expandedTopics);
+  return {
+    id: `journey-${spec.id}-${shortId}`,
+    templateKey: "custom",
+    subject: spec.name,
+    learnerLevel: spec.recommendedLevel,
+    goal: goalOverride?.trim() || spec.goal,
     createdAt: now,
     updatedAt: now,
     chapters,

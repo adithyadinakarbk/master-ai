@@ -3,7 +3,13 @@ import { describe, it } from "node:test";
 import { PRESET_TEMPLATE_LIST, EXAM_PROFILES } from "../src/lib/templates/index.ts";
 import { topologicalSortTopics, getUnmetPrerequisites } from "../src/lib/toposort.ts";
 import { evaluateAssessmentSubmission, computeExamReadiness } from "../src/lib/mastery.ts";
-import { buildJourneyFromTemplate, buildCustomJourney } from "../src/lib/storage.ts";
+import {
+  buildCustomJourney,
+  buildJourneyFromAcademicSubject,
+  buildJourneyFromTemplate,
+} from "../src/lib/storage.ts";
+import { getDifficultyCounts } from "../src/lib/questionBank/index.ts";
+import { DRIVE_SUBJECT_NOTES, retrieveSubjectNotesContext } from "../src/lib/subjectNotesKB.ts";
 import {
   generateTutorReply,
   getActiveAiMode,
@@ -471,5 +477,36 @@ describe("MASTER AI — Evidence-Based Mastery & Shared Exam Intelligence", () =
     assert.ok(UI_PALETTES.some((p) => p.id === DEFAULT_TUTOR_PREFS.uiPalette));
     const ssrPrefs = readTutorPrefs();
     assert.equal(ssrPrefs.uiPalette, DEFAULT_TUTOR_PREFS.uiPalette);
+  });
+
+  it("retrieves synced Google Drive & UG/PG/Ph.D notes for AI Tutor and expands 100+ MCQs per academic topic", async () => {
+    assert.ok(DRIVE_SUBJECT_NOTES.length >= 9);
+
+    const physMatch = retrieveSubjectNotesContext("flywheel moment of inertia formula");
+    assert.ok(physMatch.length >= 1);
+    assert.match(physMatch[0].subject, /Physics/i);
+
+    const eceJourney = buildJourneyFromAcademicSubject("btech", "bt-ece");
+    assert.ok(eceJourney);
+    assert.equal(eceJourney.topics.length, 4);
+    for (const topic of eceJourney.topics) {
+      assert.ok(topic.questions.length >= 100, `Expected >=100 MCQs on ${topic.title}`);
+      const counts = getDifficultyCounts(topic.questions);
+      assert.ok(counts.foundation >= 20);
+      assert.ok(counts.application >= 20);
+      assert.ok(counts.synthesis >= 20);
+      assert.ok(counts.challenge >= 20);
+    }
+
+    const phdJourney = buildJourneyFromAcademicSubject("phd", "phd-ai-causal");
+    assert.ok(phdJourney);
+    assert.equal(phdJourney.topics.length, 4);
+    assert.ok(phdJourney.topics.every((t) => t.questions.length >= 100));
+
+    const driveTutor = await generateTutorReply({
+      message: "explain scaled dot-product self-attention variance scaling in LoRA transformers",
+      depth: "advanced",
+    });
+    assert.match(driveTutor.reply, /QK|√d_k|softmax|Self-Attention/i);
   });
 });

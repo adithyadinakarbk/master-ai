@@ -5,6 +5,10 @@ import { generatePhysicsQuestions } from "./physicsQuestions.ts";
 import { generateChemistryQuestions } from "./chemistryQuestions.ts";
 import { generateCsQuestions } from "./csQuestions.ts";
 import { generateDriveQuestions, hasDriveQuestionBank } from "./driveQuestions.ts";
+import {
+  generateAcademicTopicQuestions,
+  isAcademicLadderTopicId,
+} from "./academicQuestions.ts";
 
 function generateCustomTopicQuestions(topic: TopicNode): AssessmentQuestion[] {
   const out: AssessmentQuestion[] = [];
@@ -58,6 +62,8 @@ export function getExpandedQuestionsForTopic(topic: TopicNode): AssessmentQuesti
   let generated: AssessmentQuestion[];
   if (hasDriveQuestionBank(topic.id)) {
     generated = generateDriveQuestions(topic.id);
+  } else if (isAcademicLadderTopicId(topic.id)) {
+    generated = generateAcademicTopicQuestions(topic);
   } else if (topic.id.startsWith("math-")) {
     generated = generateMathQuestions(topic.id);
   } else if (topic.id.startsWith("phys-")) {

@@ -767,11 +767,13 @@ export function tryComputeExactGroundTruth(
 
   // 7. Statistics: mean, median, variance, standard deviation of number list
   const statsMatch = trimmed.match(
-    /\b(?:mean|average|median|variance|std\s*dev|standard\s+deviation)\b[^0-9\-]*([0-9.\-,\s]+)/i
+    /\b(?:mean|average|median|variance|std\s*dev|standard\s+deviation)\b(?:\s*(?:,|and)\s*(?:mean|average|median|variance|std\s*dev|standard\s+deviation))*\s*(?:of|for|:)\s*(-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?|\s+-?\d+(?:\.\d+)?)+)/i
   );
   if (statsMatch) {
     const nums = statsMatch[1]
       .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter((s) => /^-?\d+(?:\.\d+)?$/.test(s))
       .map((s) => Number(s))
       .filter((n) => Number.isFinite(n));
     if (nums.length >= 2) {

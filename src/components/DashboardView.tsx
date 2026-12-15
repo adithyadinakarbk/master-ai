@@ -255,10 +255,10 @@ export function DashboardView({
         {/* Top Aligned Stage: Left Copy + Actions | Right Blended Bright Portrait */}
         <div className="relative z-10 grid items-center gap-6 md:grid-cols-[1.06fr_0.94fr] lg:gap-10">
           <div className="min-w-0 flex flex-col items-center text-center md:items-start md:text-left mx-auto md:mx-0 max-w-xl">
-            <div data-gsap="hero-stagger" className="inline-flex items-center gap-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-[#9AA6B2]">
+            <div data-gsap="hero-stagger" className="inline-flex items-center gap-2.5 rounded-full border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.1)] px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--accent-mint)]">
               <span
                 aria-hidden="true"
-                className="inline-block h-1.5 w-1.5 rounded-full bg-[#56E2C5] shadow-[0_0_0_4px_rgba(86,226,197,0.14)] animate-pulse"
+                className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--accent-mint)] animate-pulse"
               />
               Welcome back, {learnerName} • 3-AI Mature Male Voice Live
             </div>
@@ -283,7 +283,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => onStartLearning(continueJourney?.id)}
-                className="master-btn-primary inline-flex items-center gap-2.5 rounded-sm px-5 py-3 text-xs uppercase tracking-wider"
+                className="master-btn-primary inline-flex items-center gap-2.5 rounded-xl px-5 py-3 text-xs uppercase tracking-wider"
               >
                 <span>Start Learning</span>
                 <ArrowUpRight className="h-4 w-4" />
@@ -292,11 +292,11 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => onOpenTutor?.()}
-                className="inline-flex items-center gap-1.5 border-b border-transparent pb-0.5 text-xs font-medium tracking-wide transition hover:border-[#56E2C5] hover:text-[#56E2C5]"
-                style={{ color: "var(--text-secondary)" }}
+                className="master-card-elevated inline-flex items-center gap-1.5 rounded-xl px-4 py-3 text-xs font-medium tracking-wide transition hover:border-[var(--border-strong)] hover:text-[var(--accent-mint)]"
+                style={{ color: "var(--text-primary)" }}
               >
                 <span>Open AI Tutor</span>
-                <ArrowDown className="h-3.5 w-3.5 text-[#56E2C5]" />
+                <ArrowDown className="h-3.5 w-3.5 text-[var(--accent-mint)]" />
               </button>
 
               <button
@@ -304,9 +304,9 @@ export function DashboardView({
                 onClick={() =>
                   onSolveProblem("btech", "Mathematics", "Solve 2x^2 - 7x + 3 = 0")
                 }
-                className="master-card-elevated inline-flex items-center gap-2 rounded-lg px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-wider transition hover:border-[#56E2C5]/60 hover:text-[#56E2C5]"
+                className="master-card-elevated inline-flex items-center gap-2 rounded-xl px-3.5 py-3 font-mono text-[11px] uppercase tracking-wider transition hover:border-[var(--border-strong)] hover:text-[var(--accent-mint)]"
               >
-                <Calculator className="h-3.5 w-3.5 text-[#56E2C5]" />
+                <Calculator className="h-3.5 w-3.5 text-[var(--accent-mint)]" />
                 <span>Problem Solver</span>
               </button>
             </div>

@@ -140,7 +140,7 @@ const EXTRA_PAGE_TITLES: Partial<Record<ActiveTab, string>> = {
 
 export function MasterAiWorkspace() {
   const [dark, setDark] = useState(true);
-  const [uiPalette, setUiPalette] = useState<UiPaletteId>("aether-sapphire");
+  const [uiPalette, setUiPalette] = useState<UiPaletteId>("nebula-violet");
   const [paletteMenuOpen, setPaletteMenuOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [tab, setTab] = useState<ActiveTab>("dashboard");
@@ -349,6 +349,23 @@ export function MasterAiWorkspace() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ subject, learnerLevel, goal }),
+    });
+    if (res.ok) {
+      const created = (await res.json()) as LearningJourney;
+      await loadAll();
+      setSelectedJourneyId(created.id);
+      setTab("mastery");
+    }
+  }
+
+  async function handleStartAcademicCourse(
+    academicBandId: AcademicLevelId,
+    academicSubjectId: string
+  ) {
+    const res = await fetch("/api/v1/journeys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ academicBandId, academicSubjectId }),
     });
     if (res.ok) {
       const created = (await res.json()) as LearningJourney;
@@ -589,7 +606,7 @@ export function MasterAiWorkspace() {
                       onClick={() => navigateTo(item.id)}
                       className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-medium transition ${
                         active
-                          ? "border border-[#56E2C5]/40 bg-[#56E2C5]/12 text-[#56E2C5]"
+                          ? "border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-mint)]"
                           : "hover:bg-white/5"
                       }`}
                       style={active ? undefined : { color: "var(--text-secondary)" }}
@@ -621,7 +638,7 @@ export function MasterAiWorkspace() {
                         }}
                         className={`flex min-h-[40px] items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
                           active
-                            ? "border-[#56E2C5]/60 bg-[#56E2C5]/12 text-[#56E2C5]"
+                            ? "border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-mint)]"
                             : "border-white/10 hover:bg-white/5"
                         }`}
                       >
@@ -685,9 +702,9 @@ export function MasterAiWorkspace() {
             </button>
           </div>
 
-          {/* Center: Clean Horizontal Template Navigation */}
+          {/* Center: Sleek Pill Template Navigation */}
           <nav
-            className="hidden lg:flex flex-1 min-w-0 items-center justify-center gap-3 xl:gap-4 2xl:gap-5 px-2 overflow-x-auto"
+            className="hidden lg:flex flex-1 min-w-0 items-center justify-center gap-1 xl:gap-1.5 px-1"
             aria-label="Primary Navigation"
           >
             {NAV_ITEMS.map((item) => {
@@ -697,10 +714,10 @@ export function MasterAiWorkspace() {
                   key={item.id}
                   type="button"
                   onClick={() => navigateTo(item.id)}
-                  className={`relative shrink-0 py-1.5 text-[11px] xl:text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`relative shrink-0 rounded-full px-2 xl:px-2.5 py-1 text-[11px] xl:text-xs font-medium transition-all whitespace-nowrap ${
                     active
-                      ? "text-[#56E2C5] border-b border-[#56E2C5]"
-                      : "hover:text-[#F5F7FA]"
+                      ? "border border-[var(--border-strong)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--accent-mint)] shadow-[0_0_16px_rgba(var(--accent-rgb),0.18)]"
+                      : "border border-transparent hover:bg-white/5 hover:text-[var(--text-primary)]"
                   }`}
                   style={active ? undefined : { color: "var(--text-secondary)" }}
                 >
@@ -711,8 +728,8 @@ export function MasterAiWorkspace() {
           </nav>
 
           {/* Right: Search, Voice Toggle, Alerts, Profile, Palette, Theme, CTA */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            <div className="relative hidden xl:block w-28 2xl:w-44">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="relative hidden 2xl:block w-44">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#56E2C5]" />
               <input
                 type="text"
@@ -756,7 +773,7 @@ export function MasterAiWorkspace() {
               ) : (
                 <VolumeX className="h-3 w-3" />
               )}
-              <span className="hidden sm:inline">
+              <span className="hidden 2xl:inline">
                 {alwaysOnVoice ? "Voice ON (Male)" : "Voice Muted"}
               </span>
             </button>
@@ -891,9 +908,13 @@ export function MasterAiWorkspace() {
                 }}
                 aria-label="Switch color palette"
                 title="Try different UI color palettes"
-                className="master-card-elevated rounded-sm p-1.5"
+                className="master-card-elevated inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[10px] font-semibold"
               >
-                <Palette className="h-3.5 w-3.5 text-[#56E2C5]" />
+                <Palette className="h-3.5 w-3.5 text-[var(--accent-mint)]" />
+                <span
+                  className="hidden md:inline-block h-2 w-2 rounded-full border border-white/30"
+                  style={{ backgroundColor: "var(--accent-mint)" }}
+                />
               </button>
               {paletteMenuOpen && (
                 <div className="master-glass-readable fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] max-w-64 rounded-xl p-2 shadow-2xl z-50 space-y-1">
@@ -1234,11 +1255,13 @@ export function MasterAiWorkspace() {
               {tab === "library" && (
                 <MyLibraryView
                   onStartTemplate={handleStartTemplate}
+                  onStartAcademicCourse={handleStartAcademicCourse}
                   onCreateCustomJourney={handleCreateCustomJourney}
                   onSolveProblem={(level, domain, problem) => {
                     setSolverSeed({ level, domain, problem, nonce: Date.now() });
                     navigateTo("solver");
                   }}
+                  onOpenTutor={() => navigateTo("tutor")}
                 />
               )}
 
@@ -1291,7 +1314,7 @@ export function MasterAiWorkspace() {
               onClick={() => navigateTo(item.id)}
               className={`flex min-h-[44px] min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-[10px] font-medium transition ${
                 active
-                  ? "bg-[#56E2C5]/15 text-[#56E2C5]"
+                  ? "bg-[rgba(var(--accent-rgb),0.16)] text-[var(--accent-mint)]"
                   : "text-[#9AA6B2] hover:text-white"
               }`}
             >
