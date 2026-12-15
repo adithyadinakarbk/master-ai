@@ -15,6 +15,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Palette,
   Search,
   Settings,
   Share2,
@@ -29,7 +30,13 @@ import {
 } from "lucide-react";
 import { ACADEMIC_BANDS } from "@/lib/academicLadder";
 import { selectBestMaleVoice } from "@/lib/maleVoice";
-import { TUTOR_PREFS_EVENT, readTutorPrefs, writeTutorPrefs } from "@/lib/tutorPrefs";
+import {
+  TUTOR_PREFS_EVENT,
+  UI_PALETTES,
+  readTutorPrefs,
+  writeTutorPrefs,
+  type UiPaletteId,
+} from "@/lib/tutorPrefs";
 import { AboutTeamView } from "./AboutTeamView";
 import { DashboardView, type ExamGoalSummary, type TemplateSummary } from "./DashboardView";
 import { ExamView } from "./ExamView";
@@ -133,6 +140,8 @@ const EXTRA_PAGE_TITLES: Partial<Record<ActiveTab, string>> = {
 
 export function MasterAiWorkspace() {
   const [dark, setDark] = useState(true);
+  const [uiPalette, setUiPalette] = useState<UiPaletteId>("aether-sapphire");
+  const [paletteMenuOpen, setPaletteMenuOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [tab, setTab] = useState<ActiveTab>("dashboard");
   const [loading, setLoading] = useState(true);
@@ -170,6 +179,7 @@ export function MasterAiWorkspace() {
     const syncVoiceState = () => {
       const p = readTutorPrefs();
       setAlwaysOnVoice(p.autoSpeak);
+      setUiPalette(p.uiPalette);
     };
     syncVoiceState();
     window.addEventListener(TUTOR_PREFS_EVENT, syncVoiceState);
@@ -204,12 +214,13 @@ export function MasterAiWorkspace() {
     }
   }
 
-  // Sync CSS data-theme attribute cleanly
+  // Sync CSS data-theme and data-palette attributes cleanly
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      document.documentElement.setAttribute("data-palette", uiPalette);
     }
-  }, [dark]);
+  }, [dark, uiPalette]);
 
   const loadAll = useCallback(async () => {
     setLoadError(null);
@@ -589,6 +600,46 @@ export function MasterAiWorkspace() {
                   );
                 })}
               </nav>
+
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <div
+                  className="font-mono text-[10px] uppercase tracking-wider"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  Color Palette
+                </div>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {UI_PALETTES.map((pal) => {
+                    const active = uiPalette === pal.id;
+                    return (
+                      <button
+                        key={pal.id}
+                        type="button"
+                        onClick={() => {
+                          setUiPalette(pal.id);
+                          writeTutorPrefs({ uiPalette: pal.id });
+                        }}
+                        className={`flex min-h-[40px] items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
+                          active
+                            ? "border-[#56E2C5]/60 bg-[#56E2C5]/12 text-[#56E2C5]"
+                            : "border-white/10 hover:bg-white/5"
+                        }`}
+                      >
+                        <span className="truncate">{pal.name}</span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          {pal.swatches.map((hex) => (
+                            <span
+                              key={hex}
+                              className="h-2.5 w-2.5 rounded-full border border-white/25"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <div className="border-t border-white/10 pt-4 font-mono text-[10px] space-y-1.5 text-[#75818B]">
@@ -608,9 +659,9 @@ export function MasterAiWorkspace() {
 
       {/* Template Architectural Top Bar */}
       <header className="master-glass-header sticky top-0 z-30">
-        <div className="mx-auto flex h-16 sm:h-20 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-6 xl:px-8">
+        <div className="mx-auto flex h-16 sm:h-20 max-w-[1440px] items-center justify-between gap-1.5 sm:gap-3 px-2 sm:px-6 xl:px-8">
           {/* Left: Brand Mark */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
@@ -623,13 +674,13 @@ export function MasterAiWorkspace() {
               type="button"
               onClick={() => navigateTo("dashboard")}
               aria-label={`MASTER AI Home — ${activePageTitle}`}
-              className="master-logo-glass inline-flex items-center rounded-lg sm:rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 transition hover:border-[#56E2C5]/60 shrink-0"
+              className="master-logo-glass inline-flex items-center rounded-lg sm:rounded-xl px-1.5 py-1 sm:px-3 sm:py-2 transition hover:border-[#56E2C5]/60 shrink-0"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/master-ai-logo.png"
                 alt="MASTER AI"
-                className="h-[10px] sm:h-3.5 lg:h-4 w-auto object-contain"
+                className="h-[9px] max-w-[102px] sm:h-3.5 sm:max-w-none lg:h-4 w-auto object-contain"
               />
             </button>
           </div>
@@ -659,9 +710,9 @@ export function MasterAiWorkspace() {
             })}
           </nav>
 
-          {/* Right: Search, Voice Toggle, Alerts, Profile, Theme, CTA */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="relative hidden xl:block w-32 2xl:w-44">
+          {/* Right: Search, Voice Toggle, Alerts, Profile, Palette, Theme, CTA */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <div className="relative hidden xl:block w-28 2xl:w-44">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#56E2C5]" />
               <input
                 type="text"
@@ -829,6 +880,63 @@ export function MasterAiWorkspace() {
               )}
             </div>
 
+            {/* Color Palette Switcher */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaletteMenuOpen((v) => !v);
+                  setNotificationsOpen(false);
+                  setProfileMenuOpen(false);
+                }}
+                aria-label="Switch color palette"
+                title="Try different UI color palettes"
+                className="master-card-elevated rounded-sm p-1.5"
+              >
+                <Palette className="h-3.5 w-3.5 text-[#56E2C5]" />
+              </button>
+              {paletteMenuOpen && (
+                <div className="master-glass-readable fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] max-w-64 rounded-xl p-2 shadow-2xl z-50 space-y-1">
+                  <div className="px-2 py-1 text-[11px] font-bold flex items-center justify-between">
+                    <span>Color Palette Studio</span>
+                    <span className="font-mono text-[9px] uppercase text-[#56E2C5]">
+                      {dark ? "Dark" : "Light"}
+                    </span>
+                  </div>
+                  {UI_PALETTES.map((pal) => {
+                    const active = uiPalette === pal.id;
+                    return (
+                      <button
+                        key={pal.id}
+                        type="button"
+                        onClick={() => {
+                          setUiPalette(pal.id);
+                          writeTutorPrefs({ uiPalette: pal.id });
+                          setPaletteMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                          active
+                            ? "bg-[#56E2C5]/15 text-[#56E2C5] font-semibold"
+                            : "hover:bg-white/8"
+                        }`}
+                      >
+                        <span className="truncate">{pal.name}</span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          {pal.swatches.map((hex) => (
+                            <span
+                              key={hex}
+                              className="h-2.5 w-2.5 rounded-full border border-white/25"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* Theme Switcher */}
             <button
               type="button"
@@ -858,7 +966,7 @@ export function MasterAiWorkspace() {
       {/* User Access Sign-In / Switch Learner Modal (or Required PIN Gate when PIN-locked) */}
       {(accessModalOpen || (authState?.pinProtected && !authState.authenticated)) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-          <div className="master-card w-full max-w-md rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="master-card max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#56E2C5]">
@@ -1181,7 +1289,7 @@ export function MasterAiWorkspace() {
               key={item.id}
               type="button"
               onClick={() => navigateTo(item.id)}
-              className={`flex min-w-[54px] flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-[10px] font-medium transition ${
+              className={`flex min-h-[44px] min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-[10px] font-medium transition ${
                 active
                   ? "bg-[#56E2C5]/15 text-[#56E2C5]"
                   : "text-[#9AA6B2] hover:text-white"

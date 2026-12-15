@@ -1535,6 +1535,20 @@ export function TutorView({
     unlockAudioEngine();
     micCancelFlagRef.current = false;
 
+    if (
+      typeof window !== "undefined" &&
+      !window.isSecureContext &&
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1"
+    ) {
+      setErrorBanner(
+        "Browser microphone capture requires HTTPS on phones over Wi-Fi. Type or attach notes here, or open https://master-ai-nu.vercel.app for live mic voice mode."
+      );
+      setSpokenCaption("Mic requires HTTPS on Wi-Fi LAN — type or attach notes below.");
+      setHandsFree(false);
+      return;
+    }
+
     if (!webSpeechBlockedRef.current && startWebSpeechCapture()) {
       return;
     }
@@ -2002,7 +2016,7 @@ export function TutorView({
           </div>
 
           {/* Merged Conversation Panel inside the exact same glass layer */}
-          <div className="flex h-[460px] sm:h-[620px] min-w-0 flex-col lg:col-span-8">
+          <div className="flex h-[calc(100dvh-19rem)] min-h-[380px] sm:h-[620px] min-w-0 flex-col lg:col-span-8">
             <div ref={chatScrollRef} className="flex-1 space-y-4 overflow-y-auto p-3.5 sm:p-6">
               {messages.map((m, mIdx) => {
                 const isLatestAssistant =
@@ -2027,7 +2041,7 @@ export function TutorView({
                     <div
                       className={`min-w-0 max-w-[92%] sm:max-w-[85%] break-words rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 ${
                         m.role === "user"
-                          ? "bg-[#2563EB] text-white text-[13px] sm:text-xs leading-relaxed"
+                          ? "master-user-bubble text-[13px] sm:text-xs leading-relaxed shadow-sm"
                           : "master-card-elevated"
                       }`}
                     >

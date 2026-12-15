@@ -5,8 +5,17 @@ import {
   inspectIncomingRequest,
 } from "@/lib/securityFirewall";
 
-function applySecurityHeaders(res: NextResponse): NextResponse {
+function applySecurityHeaders(res: NextResponse, req: NextRequest): NextResponse {
+  const isHttps =
+    req.nextUrl.protocol === "https:" ||
+    req.headers.get("x-forwarded-proto") === "https";
+  const host = (req.headers.get("host") || "").toLowerCase();
+  const isLocalhost = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
+    // Do not force HSTS or emit COOP warnings on plain HTTP Wi-Fi/LAN origins
+    if (key === "Strict-Transport-Security" && !isHttps) continue;
+    if (key === "Cross-Origin-Opener-Policy" && !isHttps && !isLocalhost) continue;
     res.headers.set(key, value);
   }
   return res;
@@ -28,7 +37,7 @@ export function proxy(req: NextRequest) {
     pathname === "/ai-tutor-logo-light.png";
 
   if (isStaticAsset && !pathname.includes("..") && !search.includes("..")) {
-    return applySecurityHeaders(NextResponse.next());
+    return applySecurityHeaders(NextResponse.next(), req);
   }
 
   const contentLengthRaw = req.headers.get("content-length");
@@ -60,7 +69,7 @@ export function proxy(req: NextRequest) {
       blocked.headers.set("X-RateLimit-Limit", String(decision.rateLimit));
       blocked.headers.set("X-RateLimit-Remaining", "0");
     }
-    return applySecurityHeaders(blocked);
+    return applySecurityHeaders(blocked, req);
   }
 
   const nextRes = NextResponse.next();
@@ -71,7 +80,7 @@ export function proxy(req: NextRequest) {
       String(decision.rateRemaining ?? decision.rateLimit)
     );
   }
-  return applySecurityHeaders(nextRes);
+  return applySecurityHeaders(nextRes, req);
 }
 
 export const config = {

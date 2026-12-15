@@ -20,6 +20,51 @@ export const SPEECH_LANGUAGES: Array<{ code: SpeechLanguage; label: string }> = 
   { code: "te-IN", label: "తెలుగు (Telugu)" },
 ];
 
+export type UiPaletteId =
+  | "quantum-cyan"
+  | "aether-sapphire"
+  | "nebula-violet"
+  | "solaris-amber"
+  | "emerald-matrix";
+
+export const UI_PALETTES: Array<{
+  id: UiPaletteId;
+  name: string;
+  tagline: string;
+  swatches: [string, string, string];
+}> = [
+  {
+    id: "aether-sapphire",
+    name: "Aether Teal & Sapphire",
+    tagline: "Deep slate glass with Aqua #3FD0B4 & Sapphire #2B5FE0",
+    swatches: ["#0A1216", "#3FD0B4", "#2B5FE0"],
+  },
+  {
+    id: "quantum-cyan",
+    name: "Quantum Cyan",
+    tagline: "Midnight Black with Mint Cyan #56E2C5 & Cobalt Blue",
+    swatches: ["#06090D", "#56E2C5", "#2563EB"],
+  },
+  {
+    id: "nebula-violet",
+    name: "Nebula Violet & Cyan",
+    tagline: "Void indigo glass with Electric Violet & Plasma Cyan",
+    swatches: ["#080712", "#A78BFA", "#22D3EE"],
+  },
+  {
+    id: "solaris-amber",
+    name: "Solaris Amber & Sky",
+    tagline: "Obsidian slate with Solar Amber Gold & Sky Blue",
+    swatches: ["#0B0A10", "#F59E0B", "#38BDF8"],
+  },
+  {
+    id: "emerald-matrix",
+    name: "Emerald Matrix",
+    tagline: "Forest Obsidian with Emerald Jade & Neon Lime",
+    swatches: ["#060D0A", "#10B981", "#A3E635"],
+  },
+];
+
 export interface TutorPrefsState {
   voiceLang: SpeechLanguage;
   handsFree: boolean;
@@ -27,6 +72,7 @@ export interface TutorPrefsState {
   speechRate: number;
   masterVoiceId: MasterAiVoiceId;
   preferredProvider: AiEngineChoice;
+  uiPalette: UiPaletteId;
 }
 
 export interface UserApiKeyState {
@@ -45,6 +91,7 @@ export const DEFAULT_TUTOR_PREFS: TutorPrefsState = {
   speechRate: 0.97,
   masterVoiceId: "Charon",
   preferredProvider: "auto",
+  uiPalette: "aether-sapphire",
 };
 
 export function readTutorPrefs(): TutorPrefsState {
@@ -78,6 +125,10 @@ export function readTutorPrefs(): TutorPrefsState {
         parsed.preferredProvider === "chatgpt"
           ? parsed.preferredProvider
           : DEFAULT_TUTOR_PREFS.preferredProvider,
+      uiPalette:
+        parsed.uiPalette && UI_PALETTES.some((p) => p.id === parsed.uiPalette)
+          ? parsed.uiPalette
+          : DEFAULT_TUTOR_PREFS.uiPalette,
     };
   } catch {
     return { ...DEFAULT_TUTOR_PREFS };

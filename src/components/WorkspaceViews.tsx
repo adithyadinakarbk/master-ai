@@ -23,6 +23,7 @@ import {
   Lock,
   LockOpen,
   Moon,
+  Palette,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -40,11 +41,13 @@ import {
 } from "@/lib/maleVoice";
 import {
   SPEECH_LANGUAGES,
+  UI_PALETTES,
   readTutorPrefs,
   readUserKeys,
   writeTutorPrefs,
   writeUserKeys,
   type SpeechLanguage,
+  type UiPaletteId,
 } from "@/lib/tutorPrefs";
 import {
   DIFFICULTY_LEVELS,
@@ -820,6 +823,7 @@ export function ProfileSettingsView({
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [handsFree, setHandsFree] = useState(true);
   const [preferredProvider, setPreferredProvider] = useState<AiEngineChoice>("auto");
+  const [uiPalette, setUiPalette] = useState<UiPaletteId>("aether-sapphire");
   const [testingVoice, setTestingVoice] = useState(false);
   const [voiceStatusNote, setVoiceStatusNote] = useState<string | null>(null);
 
@@ -856,6 +860,7 @@ export function ProfileSettingsView({
     setAutoSpeak(prefs.autoSpeak);
     setHandsFree(prefs.handsFree);
     setPreferredProvider(prefs.preferredProvider);
+    setUiPalette(prefs.uiPalette);
     const keys = readUserKeys();
     setGroqKey(keys.groq);
     setDraftGroqKey(keys.groq);
@@ -1253,6 +1258,53 @@ export function ProfileSettingsView({
                 )}
                 {dark ? "Switch to Light Mode" : "Switch to Midnight Dark"}
               </button>
+            </div>
+
+            {/* Curated Color Palette Studio */}
+            <div className="pt-2 border-t border-white/10 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <Palette className="h-3.5 w-3.5 text-[#56E2C5]" />
+                <span>UI Color Palette Combination</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {UI_PALETTES.map((pal) => {
+                  const active = uiPalette === pal.id;
+                  return (
+                    <button
+                      key={pal.id}
+                      type="button"
+                      onClick={() => {
+                        setUiPalette(pal.id);
+                        writeTutorPrefs({ uiPalette: pal.id });
+                      }}
+                      className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left transition ${
+                        active
+                          ? "border-[#56E2C5] bg-[#56E2C5]/12"
+                          : "master-card-elevated hover:border-[#38BDF8]/50"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">{pal.name}</div>
+                        <div
+                          className="text-[10px] truncate"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {pal.tagline}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {pal.swatches.map((hex) => (
+                          <span
+                            key={hex}
+                            className="h-3 w-3 rounded-full border border-white/25"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {savedBanner && (

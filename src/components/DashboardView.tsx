@@ -245,7 +245,11 @@ export function DashboardView({
         {/* Soft Crystal Inner Ambient Aura Behind Portrait */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-10 top-1/2 h-[420px] w-[420px] -translate-y-1/2 rounded-full bg-gradient-to-br from-[#38BDF8]/8 via-[#56E2C5]/4 to-transparent blur-3xl"
+          className="pointer-events-none absolute -right-10 top-1/2 h-[420px] w-[420px] -translate-y-1/2 rounded-full blur-3xl"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(var(--accent-rgb), 0.16) 0%, rgba(var(--accent-secondary-rgb), 0.1) 45%, transparent 72%)",
+          }}
         />
 
         {/* Top Aligned Stage: Left Copy + Actions | Right Blended Bright Portrait */}
@@ -319,7 +323,7 @@ export function DashboardView({
         {/* Bottom Evenly Aligned Telemetry Strip + MASTER AI CORE Row */}
         <div className="relative z-10 mt-6 grid items-stretch gap-4 border-t border-white/12 pt-5 md:grid-cols-[1.06fr_0.94fr] lg:gap-10">
           {/* Left Aligned Crystal Telemetry Card */}
-          <dl className="master-card-elevated grid grid-cols-3 items-center gap-3 sm:gap-5 rounded-xl px-4 py-3.5 sm:px-5">
+          <dl className="master-card-elevated grid grid-cols-3 items-center gap-2 sm:gap-5 rounded-xl px-3 py-3.5 sm:px-5">
             <div className="flex flex-col gap-0.5">
               <dt className="font-mono text-xl sm:text-2xl font-semibold tracking-tight">
                 {String(templates.length).padStart(2, "0")}+

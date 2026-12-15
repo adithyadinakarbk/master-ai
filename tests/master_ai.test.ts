@@ -29,6 +29,7 @@ import {
   stripMarkdownForSpeech,
 } from "../src/lib/maleVoice.ts";
 import { normalizeAudioMimeType, parseVoiceCommand } from "../src/lib/voiceCommands.ts";
+import { DEFAULT_TUTOR_PREFS, UI_PALETTES, readTutorPrefs } from "../src/lib/tutorPrefs.ts";
 import {
   checkAuthBruteForce,
   inspectIncomingRequest,
@@ -463,5 +464,12 @@ describe("MASTER AI — Evidence-Based Mastery & Shared Exam Intelligence", () =
       depth: "concise",
     });
     assert.match(noMatch.reply, /do not appear to cover/i);
+  });
+
+  it("exposes curated color palettes with valid default preferences", () => {
+    assert.ok(UI_PALETTES.length >= 5);
+    assert.ok(UI_PALETTES.some((p) => p.id === DEFAULT_TUTOR_PREFS.uiPalette));
+    const ssrPrefs = readTutorPrefs();
+    assert.equal(ssrPrefs.uiPalette, DEFAULT_TUTOR_PREFS.uiPalette);
   });
 });
