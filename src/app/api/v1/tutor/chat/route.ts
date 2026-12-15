@@ -15,6 +15,7 @@ export async function POST(req: Request) {
   try {
     const safeBody = await parseSafeJsonRequest<{
       message?: string;
+      notes?: string;
       history?: Array<{ role: "user" | "assistant"; content: string }>;
       previousInteractionId?: string;
       journeyId?: string;
@@ -41,6 +42,19 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "A non-empty message is required." },
         { status: 400 }
+      );
+    }
+    if (body.message.trim().length > 4000) {
+      return NextResponse.json(
+        { error: "Question is too long (max 4,000 characters)." },
+        { status: 413 }
+      );
+    }
+    const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+    if (notes.length > 60_000) {
+      return NextResponse.json(
+        { error: "Attached student notes exceed the 60,000 character limit." },
+        { status: 413 }
       );
     }
 
@@ -74,6 +88,7 @@ export async function POST(req: Request) {
           try {
             const result = await generateTutorReplyStream({
               message: body.message!.trim(),
+              notes: notes || undefined,
               history: Array.isArray(body.history) ? body.history : [],
               previousInteractionId: body.previousInteractionId,
               subject: journey?.subject,
@@ -118,6 +133,7 @@ export async function POST(req: Request) {
 
     const result = await generateTutorReply({
       message: body.message.trim(),
+      notes: notes || undefined,
       history: Array.isArray(body.history) ? body.history : [],
       previousInteractionId: body.previousInteractionId,
       subject: journey?.subject,

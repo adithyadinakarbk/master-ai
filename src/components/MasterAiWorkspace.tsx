@@ -608,9 +608,9 @@ export function MasterAiWorkspace() {
 
       {/* Template Architectural Top Bar */}
       <header className="master-glass-header sticky top-0 z-30">
-        <div className="mx-auto flex h-16 sm:h-20 max-w-[1380px] items-center justify-between gap-2 px-3 sm:px-8">
+        <div className="mx-auto flex h-16 sm:h-20 max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-6 xl:px-8">
           {/* Left: Brand Mark */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
@@ -623,20 +623,20 @@ export function MasterAiWorkspace() {
               type="button"
               onClick={() => navigateTo("dashboard")}
               aria-label={`MASTER AI Home — ${activePageTitle}`}
-              className="master-logo-glass inline-flex items-center rounded-lg sm:rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 transition hover:border-[#56E2C5]/60 shrink-0"
+              className="master-logo-glass inline-flex items-center rounded-lg sm:rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 transition hover:border-[#56E2C5]/60 shrink-0"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/master-ai-logo.png"
                 alt="MASTER AI"
-                className="h-[10px] sm:h-4 lg:h-[18px] w-auto object-contain"
+                className="h-[10px] sm:h-3.5 lg:h-4 w-auto object-contain"
               />
             </button>
           </div>
 
           {/* Center: Clean Horizontal Template Navigation */}
           <nav
-            className="hidden lg:flex items-center gap-4 xl:gap-5 px-2 min-w-0"
+            className="hidden lg:flex flex-1 min-w-0 items-center justify-center gap-3 xl:gap-4 2xl:gap-5 px-2 overflow-x-auto"
             aria-label="Primary Navigation"
           >
             {NAV_ITEMS.map((item) => {
@@ -646,7 +646,7 @@ export function MasterAiWorkspace() {
                   key={item.id}
                   type="button"
                   onClick={() => navigateTo(item.id)}
-                  className={`relative py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`relative shrink-0 py-1.5 text-[11px] xl:text-xs font-medium transition-colors whitespace-nowrap ${
                     active
                       ? "text-[#56E2C5] border-b border-[#56E2C5]"
                       : "hover:text-[#F5F7FA]"
@@ -661,7 +661,7 @@ export function MasterAiWorkspace() {
 
           {/* Right: Search, Voice Toggle, Alerts, Profile, Theme, CTA */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="relative hidden xl:block w-40 2xl:w-48">
+            <div className="relative hidden xl:block w-32 2xl:w-44">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#56E2C5]" />
               <input
                 type="text"

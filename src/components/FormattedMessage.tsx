@@ -65,27 +65,40 @@ function toReadableMathExpression(raw: string): string {
     .replace(/\\beta\b/g, "β")
     .replace(/\\Delta\b/g, "Δ")
     .replace(/\\sum\b/g, "Σ")
-    .replace(/\\(?:rightarrow|to|implies|Rightarrow)\b/g, " → ")
+    .replace(/\\(?:rightarrow|to)\b/g, " → ")
+    .replace(/\\(?:implies|Rightarrow)\b/g, " ⇒ ")
     .replace(/\\(?:leftrightarrow|iff)\b/g, " ↔ ")
+    .replace(/\\forall\b/g, "∀")
+    .replace(/\\exists\b/g, "∃")
+    .replace(/\\in\b/g, "∈")
+    .replace(/\\notin\b/g, "∉")
+    .replace(/\\oint\b/g, "∮")
+    .replace(/\\int\b/g, "∫")
+    .replace(/\\(?:displaystyle|textstyle|scriptstyle)\b/g, "")
     .replace(/\\quad|\\qquad|\\[,;:! ]/g, " ")
     .replace(/\\left|\\right/g, "")
     .replace(/\\\\(?:\[\d+(?:pt|px|em)\])?/g, "\n");
 
-  text = text.replace(/_\{([^{}]+)\}/g, "_$1");
-  for (let pass = 0; pass < 3; pass++) {
-    text = text
-      .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
-      .replace(/\\frac\s*([A-Za-z0-9_]+)\s*([A-Za-z0-9_]+)/g, "($1)/($2)")
-      .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
-  }
+  text = text
+    .replace(/_\{([^{}]+)\}/g, "_$1")
+    .replace(/\^\{([0-9n+-]+)\}|\^([0-9n])/g, (_m, g1?: string, g2?: string) => {
+      const seq = g1 || g2 || "";
+      return seq
+        .split("")
+        .map((ch) => SUPERSCRIPT_DIGITS[ch] || ch)
+        .join("");
+    });
 
-  text = text.replace(/\^\{([0-9n+-]+)\}|\^([0-9n])/g, (_m, g1?: string, g2?: string) => {
-    const seq = g1 || g2 || "";
-    return seq
-      .split("")
-      .map((ch) => SUPERSCRIPT_DIGITS[ch] || ch)
-      .join("");
-  });
+  for (let pass = 0; pass < 4; pass++) {
+    text = text
+      .replace(/\\boxed\{((?:[^{}]|\{[^{}]*\})+)\}/g, "$1")
+      .replace(
+        /\\(?:d|t)?frac\{((?:[^{}]|\{[^{}]*\})+)\}\{((?:[^{}]|\{[^{}]*\})+)\}/g,
+        "($1)/($2)"
+      )
+      .replace(/\\(?:d|t)?frac\s*([A-Za-z0-9_³²¹⁰⁺⁻]+)\s*([A-Za-z0-9_³²¹⁰⁺⁻]+)/g, "($1)/($2)")
+      .replace(/\\sqrt\{((?:[^{}]|\{[^{}]*\})+)\}/g, "√($1)");
+  }
 
   return text
     .replace(/[{}]/g, "")
@@ -122,10 +135,19 @@ function replaceDelimitedMathSafely(
  * readable Markdown tables, formula cards, and properly spaced symbols.
  */
 function normalizeReadableTutorMarkdown(raw: string): string {
+  const preservedCode: string[] = [];
+  const stashCode = (match: string): string => {
+    const token = `\uE000MCODE${preservedCode.length}\uE001`;
+    preservedCode.push(match);
+    return token;
+  };
+
   let out = raw
     .replace(/[\u202f\u2009\u200a\u200b\u00a0]/g, " ")
     .replace(/\u2011/g, "-")
-    .replace(/\r\n/g, "\n");
+    .replace(/\r\n/g, "\n")
+    .replace(/```[\s\S]*?```/g, stashCode)
+    .replace(/`[^`\n]+`/g, stashCode);
 
   // Render piecewise \begin{cases}...\end{cases} as clear structured bullet lines
   out = out.replace(
@@ -171,9 +193,23 @@ function normalizeReadableTutorMarkdown(raw: string): string {
   out = out
     .replace(/\\text\{([^{}]*)\}/g, " $1 ")
     .replace(/_\{([^{}]+)\}/g, "_$1")
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
-    .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+    .replace(/\^\{([0-9n+-]+)\}|\^([0-9n])/g, (_m, g1?: string, g2?: string) => {
+      const seq = g1 || g2 || "";
+      return seq
+        .split("")
+        .map((ch) => SUPERSCRIPT_DIGITS[ch] || ch)
+        .join("");
+    })
+    .replace(/\\boxed\{((?:[^{}]|\{[^{}]*\})+)\}/g, "$1")
+    .replace(
+      /\\(?:d|t)?frac\{((?:[^{}]|\{[^{}]*\})+)\}\{((?:[^{}]|\{[^{}]*\})+)\}/g,
+      "($1)/($2)"
+    )
+    .replace(
+      /\\(?:d|t)?frac\{((?:[^{}]|\{[^{}]*\})+)\}\{((?:[^{}]|\{[^{}]*\})+)\}/g,
+      "($1)/($2)"
+    )
+    .replace(/\\sqrt\{((?:[^{}]|\{[^{}]*\})+)\}/g, "√($1)")
     .replace(/\\(?:ge|geq)\b/g, " ≥ ")
     .replace(/\\(?:le|leq)\b/g, " ≤ ")
     .replace(/\\(?:neq|ne)\b/g, " ≠ ")
@@ -182,15 +218,25 @@ function normalizeReadableTutorMarkdown(raw: string): string {
     .replace(/\\(?:neg|lnot)\b/g, "¬")
     .replace(/\\(?:land|wedge)\b/g, " ∧ ")
     .replace(/\\(?:lor|vee)\b/g, " ∨ ")
+    .replace(/\\forall\b/g, "∀")
+    .replace(/\\exists\b/g, "∃")
+    .replace(/\\in\b/g, "∈")
+    .replace(/\\notin\b/g, "∉")
     .replace(/\\pm\b/g, " ± ")
     .replace(/\\Delta\b/g, "Δ")
     .replace(/\\cdot\b/g, " · ")
     .replace(/\\times\b/g, " × ")
     .replace(/\\quad|\\qquad|\\[,;:!]/g, " ")
     .replace(/\\left|\\right/g, "")
-    .replace(/\\(?:to|rightarrow)\b/g, " → ");
+    .replace(/\\(?:implies|Rightarrow)\b/g, " ⇒ ")
+    .replace(/\\(?:to|rightarrow)\b/g, " → ")
+    .replace(/\\oint\b/g, "∮")
+    .replace(/\\int\b/g, "∫")
+    .replace(/\\(?:displaystyle|textstyle|scriptstyle)\b/g, "");
 
-  return out;
+  return out.replace(/\uE000MCODE(\d+)\uE001/g, (_m, idx: string) => {
+    return preservedCode[Number(idx)] ?? "";
+  });
 }
 
 function renderCodeAndPlain(text: string, dark: boolean, keyPrefix: string): React.ReactNode[] {
@@ -256,7 +302,11 @@ function isPipeSeparatorRow(line: string): boolean {
 }
 
 function parsePipeCells(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const trimmed = line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .replace(/([A-Za-z0-9₀-₉])\|([A-Za-z0-9₀-₉])/g, "$1∣$2");
   return trimmed.split("|").map((cell) => cell.trim());
 }
 
@@ -456,9 +506,12 @@ export function FormattedMessage({
                 trimmed.startsWith("* ")
               ) {
                 return (
-                  <div key={sIdx} className="flex items-start gap-2 pl-1">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#56E2C5]" />
-                    <span className="min-w-0 flex-1">{renderInline(trimmed.slice(2), dark)}</span>
+                  <div key={sIdx} className="relative pl-4">
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0.5 top-[0.48em] h-1.5 w-1.5 rounded-full bg-[#56E2C5]"
+                    />
+                    <span>{renderInline(trimmed.slice(2), dark)}</span>
                   </div>
                 );
               }
@@ -466,17 +519,15 @@ export function FormattedMessage({
               const numberedMatch = trimmed.match(/^(\d+\.)\s+([\s\S]+)$/);
               if (numberedMatch) {
                 return (
-                  <div key={sIdx} className="flex items-start gap-2 pl-0.5">
+                  <div key={sIdx} className="relative pl-6">
                     <span
-                      className={`shrink-0 font-mono text-[11px] font-bold ${
+                      className={`absolute left-0 top-[0.15em] font-mono text-[11px] font-bold ${
                         dark ? "text-[#38BDF8]" : "text-blue-700"
                       }`}
                     >
                       {numberedMatch[1]}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      {renderInline(numberedMatch[2], dark)}
-                    </span>
+                    <span>{renderInline(numberedMatch[2], dark)}</span>
                   </div>
                 );
               }

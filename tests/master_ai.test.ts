@@ -447,4 +447,21 @@ describe("MASTER AI — Evidence-Based Mastery & Shared Exam Intelligence", () =
     assert.equal(ssrf.allowed, false);
     assert.equal(ssrf.status, 403);
   });
+
+  it("grounds offline tutor answers in attached student notes and honors missing-note transparency", async () => {
+    const withMatch = await generateTutorReply({
+      message: "What is the Kalman gain equation in my lecture notes?",
+      notes: "Lecture 4: Filtering\nThe Kalman gain matrix K_k minimizes posterior error covariance by weighting predicted uncertainty against measurement noise R.",
+      depth: "advanced",
+    });
+    assert.match(withMatch.reply, /Kalman gain matrix K_k/i);
+    assert.match(withMatch.reply, /Attached Student Notes/i);
+
+    const noMatch = await generateTutorReply({
+      message: "What is the exact boiling point of unobtainium according to my notes?",
+      notes: "Week 2 Lecture: Newton's Second Law states F = m * a for constant mass.",
+      depth: "concise",
+    });
+    assert.match(noMatch.reply, /do not appear to cover/i);
+  });
 });

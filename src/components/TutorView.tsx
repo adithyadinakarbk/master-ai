@@ -10,6 +10,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Paperclip,
   Send,
   Settings,
   ShieldCheck,
@@ -17,6 +18,7 @@ import {
   User,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from "lucide-react";
 import { FormattedMessage } from "./FormattedMessage";
@@ -123,6 +125,10 @@ export function TutorView({
   const [speedMode, setSpeedMode] = useState<"fast" | "consensus">("fast");
   const [hdAudio, setHdAudio] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [attachedNotes, setAttachedNotes] = useState<{
+    name: string;
+    content: string;
+  } | null>(null);
   const [isCompactScreen, setIsCompactScreen] = useState(false);
   const [userKeys, setUserKeys] = useState<UserApiKeyState>({ chatgpt: "", groq: "" });
 
@@ -166,6 +172,15 @@ export function TutorView({
   const voiceLangRef = useRef<SpeechLanguage>(voiceLang);
   const webSpeechBlockedRef = useRef<boolean>(false);
   const startListeningRef = useRef<(() => void) | null>(null);
+  const notesInputRef = useRef<HTMLInputElement | null>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = composerTextareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 130)}px`;
+  }, [input]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -787,6 +802,7 @@ export function TutorView({
           signal: controller.signal,
           body: JSON.stringify({
             message: userMsg.content,
+            notes: attachedNotes?.content || undefined,
             previousInteractionId: useInteractionChain
               ? previousInteractionId
               : undefined,
@@ -1025,6 +1041,7 @@ export function TutorView({
     [
       activeJourney?.id,
       adaptationNotes,
+      attachedNotes,
       autoSpeak,
       buildRuntimeApiKeys,
       depth,
@@ -2153,12 +2170,32 @@ export function TutorView({
               </div>
             )}
 
+            {attachedNotes && (
+              <div className="mx-3.5 sm:mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-3 py-1.5 text-xs text-[#38BDF8]">
+                <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate font-medium">Notes: {attachedNotes.name}</span>
+                  <span className="shrink-0 opacity-75">
+                    ({Math.max(1, Math.round(attachedNotes.content.length / 100) / 10)} KB)
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAttachedNotes(null)}
+                  aria-label="Remove attached notes"
+                  className="shrink-0 rounded p-0.5 hover:bg-white/10"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void sendMessage(input);
               }}
-              className="flex items-center gap-2 border-t border-slate-800/40 p-3 sm:p-4"
+              className="flex items-end gap-2 border-t border-slate-800/40 p-3 sm:p-4"
             >
               <button
                 type="button"
@@ -2183,9 +2220,62 @@ export function TutorView({
                 )}
               </button>
               <input
-                type="text"
+                ref={notesInputRef}
+                type="file"
+                accept=".txt,.md,text/plain,text/markdown"
+                className="hidden"
+                aria-label="Upload study notes file"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  if (!/\.(txt|md)$/i.test(file.name)) {
+                    setErrorBanner("Only .txt or .md notes files are supported.");
+                    return;
+                  }
+                  if (file.size > 100_000) {
+                    setErrorBanner("Notes file too large (max 100 KB).");
+                    return;
+                  }
+                  try {
+                    const text = (await file.text()).slice(0, 60_000).trim();
+                    if (!text) {
+                      setErrorBanner("Attached notes file is empty.");
+                      return;
+                    }
+                    setErrorBanner(null);
+                    setAttachedNotes({ name: file.name, content: text });
+                  } catch {
+                    setErrorBanner("Could not read the selected notes file.");
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => notesInputRef.current?.click()}
+                aria-label="Attach notes (.txt or .md)"
+                title="Attach .txt or .md study notes (max 100 KB)"
+                className={`min-h-[42px] shrink-0 rounded-xl border px-3 py-2 text-xs transition ${
+                  attachedNotes
+                    ? "border-[#38BDF8] bg-[#38BDF8]/15 text-[#38BDF8]"
+                    : dark
+                    ? "border-slate-700 bg-slate-950 text-slate-300 hover:border-sky-400"
+                    : "border-slate-300 bg-white text-slate-700 hover:border-sky-500"
+                }`}
+              >
+                <Paperclip className="h-4 w-4" />
+              </button>
+              <textarea
+                ref={composerTextareaRef}
+                rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendMessage(input);
+                  }
+                }}
                 placeholder={
                   isListening
                     ? "Listening... speak clearly"
@@ -2197,9 +2287,9 @@ export function TutorView({
                           : preferredProvider === "chatgpt"
                           ? "ChatGPT"
                           : "MASTER AI"
-                      } or speak...`
+                      } or speak... (Shift+Enter for new line)`
                 }
-                className="master-input min-h-[42px] min-w-0 flex-1 rounded-xl px-3 sm:px-4 py-2 text-base sm:text-xs outline-none"
+                className="master-input min-h-[42px] max-h-[130px] min-w-0 flex-1 resize-none overflow-y-auto rounded-xl px-3 sm:px-4 py-2.5 text-base sm:text-xs leading-relaxed outline-none"
               />
               {sending ? (
                 <button
